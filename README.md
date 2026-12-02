@@ -1,0 +1,247 @@
+# Moonbase Logistics System
+
+[![Build and Test](https://github.com/overtides/Moonbase-Logistics-System/actions/workflows/build-and-test.yml/badge.svg)](https://github.com/overtides/Moonbase-Logistics-System/actions/workflows/build-and-test.yml)
+
+A multithreaded TCP server written in C++20 that simulates logistics operations aboard a lunar mission. The system supports user login, equipment catalog searches, payload management, and crew bunk assignments through a text-based command interface.
+
+## Features
+
+- **Multithreaded TCP Server:** Handles multiple client connections concurrently.
+- **User Login:** Identity-based (username only) and intended for simulation purposes, not security.
+- **Blueprint Mode:** Browse equipment categories, retrieve item specifications, and check mission operations status.
+- **Loading Mode:** Stow and jettison equipment, view the cargo manifest, and monitor payload capacity.
+- **Personnel Mode:** Claim crew bunks, view assigned personnel information, and check bunk status.
+- **TCP Message Framing:** Handles partial TCP reads and multiple newline-delimited commands received together.
+- **Automated Integration Tests:** Tests login, commands, mode switching, concurrent clients, and TCP message framing.
+- **GitHub Actions:** Automatically builds the project and runs integration tests on pushes and pull requests.
+
+## Project Structure
+
+| File | Description |
+|---|---|
+| `server.cpp` | Multithreaded TCP server and command processing |
+| `logistics.cpp` | Database loading, validation, catalog searches, and payload calculations |
+| `logistics.h` | Shared data structures and helper function declarations |
+| `items.db` | Equipment database and payload capacity configuration |
+| `server.conf` | Server configuration, including port and database file |
+| `test_client.cpp` | Automated TCP integration testing client |
+| `Makefile` | Build and cleanup targets |
+
+## Requirements
+
+- C++20-compatible compiler
+- GNU Make
+- macOS (the server uses the macOS/BSD `SO_NOSIGPIPE` socket option, so it does not build on Linux without changes)
+
+## Build
+
+Build the server:
+
+```bash
+make
+```
+
+Build the automated test client:
+
+```bash
+make test_client
+```
+
+Alternatively, compile the server manually:
+
+```bash
+clang++ -std=c++20 -Wall -Wextra -pthread server.cpp logistics.cpp -o server
+```
+
+## Run
+
+Start the server:
+
+```bash
+./server server.conf
+```
+
+The server listens on port `3490` by default.
+
+Connect using a separate terminal:
+
+```bash
+nc localhost 3490
+```
+
+Log in with:
+
+```text
+LOGIN Rachel
+```
+
+After a successful login, enter `HELP` to view the available commands.
+
+## Example Session
+
+A typical flow after connecting with `nc localhost 3490` (commands shown; the server replies to each one):
+
+```text
+LOGIN Rachel     # log in with a username
+BLUEPRINT        # switch to Blueprint Mode
+CATALOG          # list equipment categories
+SPECS <id>       # view specs for an item
+LOADING          # switch to Loading Mode
+STOW <id>        # add the item to the payload
+MANIFEST         # view the cargo manifest
+STATUS           # check payload capacity usage
+PERSONNEL        # switch to Personnel Mode
+CLAIM <id>       # claim a crew bunk
+EXIT             # disconnect
+```
+
+## Operational Modes
+
+### Blueprint Mode
+
+Switch to Blueprint Mode:
+
+```text
+BLUEPRINT
+```
+
+| Command | Description |
+|---|---|
+| `CATALOG` | Display available equipment categories |
+| `SPECS <id>` | Display specifications for an equipment item |
+| `STATUS` | Display mission operations status |
+| `HELP` | Display available Blueprint commands |
+
+### Loading Mode
+
+Switch to Loading Mode:
+
+```text
+LOADING
+```
+
+| Command | Description |
+|---|---|
+| `STOW <id>` | Add an equipment item to the payload |
+| `JETTISON <id>` | Remove an equipment item from the payload |
+| `MANIFEST` | Display the current cargo manifest |
+| `STATUS` | Display payload capacity usage |
+| `HELP` | Display available Loading commands |
+
+### Personnel Mode
+
+Switch to Personnel Mode:
+
+```text
+PERSONNEL
+```
+
+| Command | Description |
+|---|---|
+| `CLAIM <id>` | Claim an available crew bunk |
+| `KIT` | Display assigned personnel equipment |
+| `STATUS` | Display personnel and bunk information |
+| `HELP` | Display available Personnel commands |
+
+Use `EXIT` to disconnect from the server.
+
+## Automated Testing
+
+The project includes a standalone integration test client.
+
+Start the server in one terminal:
+
+```bash
+./server server.conf
+```
+
+Run the test client in another terminal:
+
+```bash
+./test_client
+```
+
+The test suite covers:
+
+- User login
+- Command responses and error handling
+- Operational mode switching
+- Equipment catalog and specifications
+- Payload stowing and jettisoning
+- Personnel bunk assignments
+- Concurrent client connections
+- Multiple commands received in a single TCP transmission
+
+The current test suite contains 19 tests.
+
+## GitHub Actions
+
+GitHub Actions provides automated build and integration testing.
+
+The workflow is located at:
+
+```text
+.github/workflows/build-and-test.yml
+```
+
+It runs on pushes and pull requests and performs the following steps:
+
+1. Checks out the repository.
+2. Builds the TCP server.
+3. Builds the automated test client.
+4. Starts the server.
+5. Waits for the server to accept connections.
+6. Runs the integration test suite.
+7. Stops the server, including when a previous step fails.
+
+The workflow uses a macOS runner to match the development environment and the server's socket configuration.
+
+## Design Considerations
+
+- **Concurrency:** Client connections are handled independently so multiple users can interact with the server simultaneously.
+- **Thread Safety:** All state shared between client threads is protected by mutexes. See [Shared State and Thread Safety](#shared-state-and-thread-safety).
+- **TCP Stream Handling:** Incoming data is buffered until complete newline-delimited commands are available.
+- **Data Management:** Equipment information is loaded from an external database file rather than hardcoded into command handlers.
+- **Payload Validation:** Payload operations account for item weights and configured capacity.
+- **Command Organization:** Commands are separated by operational mode to keep the interface organized.
+
+## Shared State and Thread Safety
+
+Each client connection runs in its own thread. Some state belongs to one user and some is shared by everyone connected.
+
+### What is shared and what is per-user
+
+| State | Scope | Behavior |
+|---|---|---|
+| Payload weight and capacity | Shared | One payload for the whole server. Every user's `STOW` counts toward the same capacity limit. |
+| `MANIFEST` | Shared view | Lists items stowed by all users. |
+| Stowed items (`KIT`, `JETTISON`) | Per-user | Each user has their own list. `KIT` shows only your items, and you can only `JETTISON` your own. An item can't be stowed twice by the same user. |
+| Crew bunks | Shared, one per user | A bunk can belong to only one user at a time, and each user holds at most one. Claiming a new bunk replaces your current one. |
+| Mission operations count | Shared | Counts successful `STOW` and `JETTISON` operations from all users (shown by `STATUS` in Blueprint Mode). |
+| Equipment database | Shared, read-only | Loaded once at startup and never modified, so it needs no locking. |
+
+Usernames are case-sensitive. Logging in again with the same name, including from a second connection, gives you the same account, with the same manifest and bunk. State is kept in memory only and resets when the server restarts.
+
+### Mutexes
+
+| Mutex | Protects |
+|---|---|
+| `username_mutex` | The list of registered users, and reads and writes of each user's bunk assignment |
+| `bunk_mutex` | Bunk claims, so two clients can't claim the same bunk at once |
+| `weight_mutex` | The shared payload weight, so the capacity check and the update happen together |
+| `manifest_mutex` (one per user) | That user's list of stowed items |
+| `global_mission_operations_count_mutex` | The shared mission operations counter |
+
+Locks are always acquired in the same order (`bunk_mutex`, then `username_mutex`, then a user's `manifest_mutex`, then `weight_mutex`, then the operations count mutex), which prevents deadlocks between threads. `std::lock_guard` releases each lock automatically, including on early returns. Payload capacity checks run while the weight lock is held, so two simultaneous `STOW` commands can't together exceed capacity.
+
+## Cleanup
+
+Remove generated executables, object files, and debug symbols:
+
+```bash
+make clean
+```
+
+## Author
+
+Rachel Lutsky

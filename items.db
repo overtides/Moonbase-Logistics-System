@@ -1,0 +1,13 @@
+capacity=500
+111|Oxygen Tank|45|Life Support
+112|Water Storage Unit|60|Life Support
+113|Emergency Medical Kit|8|Medical
+114|Radiation Shielding Panel|75|Safety
+115|Portable Generator|90|Power
+116|Solar Panel Array|55|Power
+117|Navigation Computer|25|Electronics
+118|Communication Beacon|12|Electronics
+119|Emergency Food Supply|30|Supplies
+120|Repair Toolkit|15|Maintenance
+121|Scientific Research Module|85|Science
+122|Thermal Regulation Unit|40|Life Support
