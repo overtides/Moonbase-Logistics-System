@@ -109,7 +109,7 @@ BLUEPRINT
 |---|---|
 | `CATALOG` | Display available equipment categories |
 | `SPECS <id>` | Display specifications for an equipment item |
-| `STATUS` | Display mission operations status |
+| `STATUS` | Display the total number of successful STOW and JETTISON operations |
 | `HELP` | Display available Blueprint commands |
 
 ### Loading Mode
