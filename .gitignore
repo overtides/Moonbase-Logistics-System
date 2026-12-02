@@ -1,0 +1,15 @@
+# Compiled executables
+server
+test_client
+
+# Object files
+*.o
+
+# macOS debug symbols
+*.dSYM/
+
+# macOS metadata
+.DS_Store
+
+# Editor and IDE files
+.vscode/

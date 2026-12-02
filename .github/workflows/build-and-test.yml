@@ -1,0 +1,46 @@
+
+name: Build and Test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build server
+        run: clang++ -std=c++20 -Wall -Wextra -pthread server.cpp logisitics.cpp -o server
+
+      - name: Build test client
+        run: clang++ -std=c++20 -Wall -Wextra test_client.cpp -o test_client
+
+      - name: Start server
+        run: |
+          ./server server.conf > server.log 2>&1 &
+          echo $! > server.pid
+
+      - name: Wait for server
+        run: |
+          for i in {1..10}; do
+            if nc -z 127.0.0.1 3490; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: Run integration tests
+        run: ./test_client
+
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -f server.pid ]; then
+            kill "$(cat server.pid)" || true
+          fi
