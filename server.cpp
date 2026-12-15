@@ -33,6 +33,13 @@
 
 #define PENDING_QUEUE_MAX 10
 
+// Prevent SIGPIPE when writing to a closed socket; Uses MSG_NOSIGNAL on Linux and SO_NOSIGPIPE on macOS/BSD.
+#ifdef MSG_NOSIGNAL
+#define SEND_FLAGS MSG_NOSIGNAL
+#else
+#define SEND_FLAGS 0
+#endif
+
 // Stores user data on server for future sessions
 struct Username {
     std::string user;
@@ -74,7 +81,7 @@ void send_msg(int client_fd, const std::string &msg) {
     size_t total_sent = 0;
 
     while (total_sent < msg.size()) {
-        ssize_t bytes_sent = send(client_fd, msg.data() + total_sent, msg.size() - total_sent, 0);
+        ssize_t bytes_sent = send(client_fd, msg.data() + total_sent, msg.size() - total_sent, SEND_FLAGS);
 
         if (bytes_sent <= 0) {
             perror("send_msg");
@@ -1073,14 +1080,16 @@ int main(int argc, char *argv[]) {
             continue;
         }
 
-        // Prevent SIGPIPE from terminating the server if a client disconnects
-        int no_sigpipe = 1;
+        // Prevent SIGPIPE from terminating the server if a client disconnects (macOS)
+        #ifdef SO_NOSIGPIPE
+                int no_sigpipe = 1;
 
-        if (setsockopt(client_fd, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe, sizeof(no_sigpipe)) == -1) {
-            perror("setsockopt SO_NOSIGPIPE");
-            close(client_fd);
-            continue;
-        }
+                if (setsockopt(client_fd, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe, sizeof(no_sigpipe)) == -1) {
+                    perror("setsockopt SO_NOSIGPIPE");
+                    close(client_fd);
+                    continue;
+                }
+        #endif
 
         // Handle each client connection in a detached thread
         std::jthread thread(handle_client, client_fd, their_addr, std::ref(items), capacity);

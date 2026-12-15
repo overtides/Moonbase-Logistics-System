@@ -4,12 +4,30 @@ test_client
 
 # Object files
 *.o
+*.a
+*.so
+*.dylib
 
-# macOS debug symbols
+# macOS
 *.dSYM/
-
-# macOS metadata
 .DS_Store
 
 # Editor and IDE files
 .vscode/
+.idea/
+
+# Build directories
+build/
+cmake-build-*/
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.swp
+*~
+
+# Core dumps
+core
+core.*

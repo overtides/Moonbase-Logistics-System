@@ -7,13 +7,14 @@ A multithreaded TCP server written in C++20 that simulates logistics operations 
 ## Features
 
 - **Multithreaded TCP Server:** Handles multiple client connections concurrently.
+- **Cross-Platform Support:** Supports Linux and macOS with platform-specific socket handling.
 - **User Login:** Identity-based (username only) and intended for simulation purposes, not security.
 - **Blueprint Mode:** Browse equipment categories, retrieve item specifications, and check mission operations status.
 - **Loading Mode:** Stow and jettison equipment, view the cargo manifest, and monitor payload capacity.
 - **Personnel Mode:** Claim crew bunks, view assigned personnel information, and check bunk status.
 - **TCP Message Framing:** Handles partial TCP reads and multiple newline-delimited commands received together.
 - **Automated Integration Tests:** Tests login, commands, mode switching, concurrent clients, and TCP message framing.
-- **GitHub Actions:** Automatically builds the project and runs integration tests on pushes and pull requests.
+- **GitHub Actions:** Automatically builds and runs integration tests on Linux and macOS for pushes and pull requests.
 
 ## Project Structure
 
@@ -31,7 +32,7 @@ A multithreaded TCP server written in C++20 that simulates logistics operations 
 
 - C++20-compatible compiler
 - GNU Make
-- macOS (the server uses the macOS/BSD `SO_NOSIGPIPE` socket option, so it does not build on Linux without changes)
+- Linux or macOS
 
 ## Build
 
@@ -176,7 +177,7 @@ The current test suite contains 19 tests.
 
 ## GitHub Actions
 
-GitHub Actions provides automated build and integration testing.
+The project uses GitHub Actions to build and test on both Linux and macOS.
 
 The workflow is located at:
 
@@ -184,17 +185,19 @@ The workflow is located at:
 .github/workflows/build-and-test.yml
 ```
 
-It runs on pushes and pull requests and performs the following steps:
+The workflow runs on separate `ubuntu-latest` and `macos-latest` runners to verify cross-platform compatibility.
 
+For each platform, the workflow:
 1. Checks out the repository.
-2. Builds the TCP server.
-3. Builds the automated test client.
-4. Starts the server.
-5. Waits for the server to accept connections.
-6. Runs the integration test suite.
-7. Stops the server, including when a previous step fails.
+2. Builds the server and test client.
+3. Starts the server.
+4. Waits for the server to become available.
+5. Runs the integration test suite.
+6. Stops the server.
 
-The workflow uses a macOS runner to match the development environment and the server's socket configuration.
+The build matrix uses `fail-fast: false`, allowing both platform jobs to finish even if one fails.
+
+This helps catch platform-specific issues and ensures changes are tested across both environments.
 
 ## Design Considerations
 

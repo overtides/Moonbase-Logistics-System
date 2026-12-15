@@ -7,8 +7,13 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-latest
-
+    name: build-and-test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
