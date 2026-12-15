@@ -195,7 +195,7 @@ void catalog_command(int client_fd, const std::vector<Item> &items) {
     }
 
     // If the populated vector is empty
-    if (categories.size() == 0) {
+    if (categories.empty()) {
         send_msg(client_fd, "304 NO CONTENT\n");
     }
 
@@ -216,7 +216,7 @@ void catalog_command(int client_fd, const std::vector<Item> &items) {
 
 void specs_command(int client_fd, int item_id, const std::vector<Item> &items) {
     // Vector is empty but the command was successful
-    if (items.size() == 0) {
+    if (items.empty()) {
         send_msg(client_fd, "304 NO CONTENT\n");
         return;
     }
@@ -239,26 +239,30 @@ void specs_command(int client_fd, int item_id, const std::vector<Item> &items) {
 }
 
 void kit_command(int client_fd, Username *currentUser) {
-    std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
+    std::string reply;
 
-    // Checks if manifest is empty (nothing has been added to it)
-    if (currentUser->manifest.size() == 0) {
-        send_msg(client_fd, "304 NO CONTENT\n");
-        return;
+    {   // Build the reply while holding the lock; send it after releasing
+        std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
+
+        if (currentUser->manifest.empty()) {
+            reply = "304 NO CONTENT\n";
+        }
+
+        else {
+            std::string user_items = "250 Assigned Items\n";
+
+            // Iterates through user's manifest and saves matching items
+            for (size_t i = 0; i < currentUser->manifest.size(); ++i) {
+                Item &item = currentUser->manifest[i];
+                user_items += item.name + "\n";
+            }
+
+            user_items.pop_back();
+            reply = user_items + "\n";
+        }
     }
 
-    std::string user_items = "250 Assigned Items\n";
-
-    // Iterates through user's manifest and saves matching items
-    for (size_t i = 0; i < currentUser->manifest.size(); ++i) {
-        Item &item = currentUser->manifest[i];
-        user_items += item.name + "\n";
-    }
-
-    user_items.pop_back();
-
-    // Sends list of user's personal items
-    send_msg(client_fd, user_items + "\n");
+    send_msg(client_fd, reply);
 }
 
 void personnel_status_command(int client_fd, Username *currentUser) {
@@ -287,35 +291,45 @@ void personnel_status_command(int client_fd, Username *currentUser) {
 }
 
 void claim_command(int client_fd, Username *currentUser, int bunk_id) {
-    std::lock_guard<std::mutex> bunk_lock(bunk_mutex);
-
     // Only positive bunk ids are valid 
     if (bunk_id <= 0) {
         send_msg(client_fd, "404 NOT FOUND Invalid bunk id\n");
         return;
     }
 
-    // Locks username mutex, due to bunk_id being stored in the Username struct
-    std::lock_guard<std::mutex> username_lock(username_mutex);
+    std::string reply;
 
-    // Checks if user is trying to claim their already-existing bunk
-    if (currentUser->bunk_id == bunk_id) {
-        send_msg(client_fd, "403 FORBIDDEN You already have this bunk\n");
-        return;
-    }
-    
-    for (size_t i = 0; i < usernames.size(); ++i) {
-        // Error, wanted bunk_id is already claimed by another user
-        if (usernames[i]->bunk_id == bunk_id) {
-            send_msg(client_fd, "403 FORBIDDEN Bunk already taken\n");
-            return;
+    {   // Decide the reply while holding the locks; send it after they are released
+        std::lock_guard<std::mutex> bunk_lock(bunk_mutex);
+        
+        // Locks username mutex, due to bunk_id being stored in the Username struct
+        std::lock_guard<std::mutex> username_lock(username_mutex);
+        
+        bool taken = false;
+
+        for (size_t i = 0; i < usernames.size(); ++i) {
+            if (usernames[i]->bunk_id == bunk_id) {
+                taken = true;
+                break;
+            }
+        }
+
+        if (currentUser->bunk_id == bunk_id) {
+            reply = "403 FORBIDDEN You already have this bunk\n";
+        }
+        
+        else if (taken) {
+            reply = "403 FORBIDDEN Bunk already taken\n";
+        }
+
+        else {
+            currentUser->bunk_id = bunk_id;
+            reply = "250 Bunk #" + std::to_string(bunk_id) + "\n";
         }
     }
-
-    // Bunk id is available, so currentUser has successfully claimed it
-    currentUser->bunk_id = bunk_id;
-    send_msg(client_fd, "250 Bunk #" + std::to_string(bunk_id) + "\n");
+    send_msg(client_fd, reply);
 }
+
 
 // Loads server configuration from the specified file
 ServerConfig parse_config(const std::string& filename) {
@@ -358,7 +372,7 @@ ServerConfig parse_config(const std::string& filename) {
         else if (line.starts_with("DB_FILE=")) {
             std::string db = line.substr(8);
 
-            if (db.size() == 0) {
+            if (db.empty()) {
                 std::cerr << "Error, db is empty " << filename << std::endl;
                 exit(1);
             }
@@ -366,12 +380,12 @@ ServerConfig parse_config(const std::string& filename) {
         }
     }
 
-    if (config.port.size() == 0) {
+    if (config.port.empty()) {
         std::cerr << "Error, port not specified " << filename << std::endl;
         exit(1);
     }
 
-    if (config.db.size() == 0) {
+    if (config.db.empty()) {
         std::cerr << "Error, db not specified " << filename << std::endl;
         exit(1);
     }
@@ -393,14 +407,14 @@ std::string trim_msg(std::string msg) {
 }
 
 std::string parse_login(const std::string &msg) {
-    if (msg.size() == 0) {
+    if (msg.empty()) {
         return "";
     }
 
     std::string trimmed_msg = trim_msg(msg);
 
     // Error, trimmed message only had whitespace
-    if (trimmed_msg.size() == 0) {
+    if (trimmed_msg.empty()) {
         return "";
     }
 
@@ -429,7 +443,7 @@ std::string parse_login(const std::string &msg) {
     std::string user = trimmed_msg.substr(6);
 
     // Ensures an empty string was not submitted
-    if (user.size() == 0) {
+    if (user.empty()) {
         return "";
     }
 
@@ -508,7 +522,7 @@ bool parse_with_arguments(const std::string &upper_msg, const std::string &comma
 Username* login_command(int client_fd, const std::string &msg, std::string &username) {
     username = parse_login(msg);
 
-    if (username.size() == 0) {
+    if (username.empty()) {
         return nullptr;
     }
 
