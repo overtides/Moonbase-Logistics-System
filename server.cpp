@@ -729,7 +729,8 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                 }
 
                 // Adds item and updates weight
-                {
+                std::string reply;
+                {   // Decide the reply while holding the locks; send it after they are released
                     // Lock the current user's manifest and the global payload weight
                     std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
                     std::lock_guard<std::mutex> weight_lock(weight_mutex);
@@ -746,12 +747,11 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
 
                     // Item has already been stowed
                     if (stowed) {
-                        send_msg(client_fd, "403 FORBIDDEN Item has already been stowed\n");
-                        continue;
+                        reply = "403 FORBIDDEN Item has already been stowed\n";
                     }
 
                     // Check the global payload weight, including every user's cargo
-                    if (global_weight + item.weight <= capacity) {
+                    else if (global_weight + item.weight <= capacity) {
                         // Add item to the current user's manifest and update global payload weight
                         currentUser->manifest.push_back(item);
                         global_weight += item.weight;
@@ -765,13 +765,14 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                             global_mission_operations_count++;
                         }
 
-                        send_msg(client_fd, "250 Item Stowed. Payload: " + std::to_string(global_weight) + "kg / " + std::to_string(capacity) + "kg\n");
+                        reply = "250 Item Stowed. Payload: " + std::to_string(global_weight) + "kg / " + std::to_string(capacity) + "kg\n";
                     }
 
                     else {
-                        send_msg(client_fd, "403 FORBIDDEN. Over Weight Limit (Current: " + std::to_string(global_weight) + "kg, Add: " + std::to_string(item.weight) + "kg).\n");
+                        reply = "403 FORBIDDEN. Over Weight Limit (Current: " + std::to_string(global_weight) + "kg, Add: " + std::to_string(item.weight) + "kg).\n";
                     }
                 }
+                send_msg(client_fd, reply);
             }
             
             else if (upper_msg.starts_with("JETTISON ")) {
@@ -823,7 +824,7 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
 
             else if (upper_msg == "MANIFEST") {
                 std::string manifest_items;
-                { 
+                {   // Build the list while holding the locks; send after they are released
                     std::lock_guard<std::mutex> username_lock(username_mutex);
                     for (size_t i = 0; i < usernames.size(); ++i) {
                         std::lock_guard<std::mutex> manifest_lock(usernames[i]->manifest_mutex);
@@ -832,20 +833,18 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                             manifest_items += usernames[i]->manifest[j].name + " ";
                         }
                     }
-
-                    if (!manifest_items.empty()) {
-                        manifest_items.pop_back();
-                    }
-
-                    else {
-                        send_msg(client_fd, "304 NO CONTENT (Manifest is empty)\n");
-                        continue;
-                    }
-                    
                 }
-            
-                send_msg(client_fd, "250 Manifest\n" + manifest_items + "\n");
+
+                if (!manifest_items.empty()) {
+                    manifest_items.pop_back();
+                    send_msg(client_fd, "250 Manifest\n" + manifest_items + "\n");
+                }
+
+                else {
+                    send_msg(client_fd, "304 NO CONTENT (Manifest is empty)\n");
+                }          
             }
+
 
             // Displays current payload capacity usage
             else if (upper_msg == "STATUS") {
