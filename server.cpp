@@ -34,6 +34,7 @@
 #include <condition_variable>
 #include <poll.h>
 #include <chrono>
+#include <sstream>
 
 #include "logistics.h"
 
@@ -149,8 +150,8 @@ void help_command(int client_fd, std::string mode) {
     "SPECS <item_id>: Returns details for a specific item",
     "STATUS (in BLUEPRINT): Returns the Global Mission Operations Count",
     "LOADING: Switches to Loading Mode",
-    "STOW <item_id>: Attempts to add item to rocket",
-    "JETTISON <item_id>: Removes an item from rocket",
+    "STOW <item_id> <quantity>: Adds multiple items to rocket",
+    "JETTISON <item_id> <quantity>: Removes multiple items from rocket",
     "MANIFEST: Lists all items currently loaded",
     "STATUS (in LOADING): Returns a Visual Progress Bar representing payload capacity",
     "PERSONNEL: Switches to Personnel Mode",
@@ -525,6 +526,30 @@ bool parse_with_arguments(const std::string &upper_msg, const std::string &comma
     }
 }
 
+bool parse_item_quantity(const std::string &msg, const std::string &command, int &item_id, int &quantity) {
+    std::istringstream input(msg);
+    std::string parsed_command;
+    std::string extra;
+
+    if (!(input >> parsed_command >> item_id >> quantity) || (input >> extra)) {
+        return false;
+    }
+
+    if (parsed_command != command) {
+        return false;
+    }
+
+    if (item_id < 0) {
+        return false;
+    }
+
+    if (quantity <= 0) {
+        return false;
+    }
+
+    return true;
+}
+
 Username* login_command(int client_fd, const std::string &msg, std::string &username) {
     username = parse_login(msg);
 
@@ -743,8 +768,9 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             // Attempts to add an item to the rocket
             if (upper_msg.starts_with("STOW ")) {
                 int item_id;
-                            
-                if (!parse_with_arguments(upper_msg, "STOW", item_id)) {
+                int quantity;
+
+                if (!parse_item_quantity(upper_msg, "STOW", item_id, quantity)) {
                     send_msg(client_fd, "400 BAD REQUEST Item ID is invalid\n");
                     continue;
                 }
@@ -761,36 +787,26 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                     std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
                     std::lock_guard<std::mutex> weight_lock(weight_mutex);
 
-                    // Enforce one copy of each item per user.
-                    bool stowed = false;
-
-                    for (size_t i = 0; i < currentUser->manifest.size(); ++i) {
-                        if (currentUser->manifest[i].id == item.id) {
-                            stowed = true;
-                            break;
-                        }
-                    }
-
-                    if (stowed) {
-                        reply = "403 FORBIDDEN Item has already been stowed\n";
-                    }
+                    int total_added_weight = item.weight * quantity;
 
                     // Enforce the shared payload capacity limit.
-                    else if (can_stow(global_weight, item, capacity)) {
-                        currentUser->manifest.push_back(item);
-                        global_weight += item.weight;
+                    if (can_stow(global_weight, Item{item.id, item.name, total_added_weight, item.category}, capacity)) {
+                        for (int i = 0; i < quantity; ++i) {
+                            currentUser->manifest.push_back(item);
+                        }
+
+                        global_weight += total_added_weight;
 
                         {   // Update the successful loading operation count.
                             std::lock_guard<std::mutex> count_lock(global_mission_operations_count_mutex);
-
                             global_mission_operations_count++;
                         }
 
-                        reply = "250 Item Stowed. Payload: " + std::to_string(global_weight) + "kg / " + std::to_string(capacity) + "kg\n";
+                        reply = "250 Items Stowed. Payload: " + std::to_string(global_weight) + "kg / " + std::to_string(capacity) + "kg\n";
                     }
 
                     else {
-                        reply = "403 FORBIDDEN. Over Weight Limit (Current: " + std::to_string(global_weight) + "kg, Add: " + std::to_string(item.weight) + "kg).\n";
+                        reply = "403 FORBIDDEN. Over Weight Limit (Current: " + std::to_string(global_weight) + "kg, Add: " + std::to_string(total_added_weight) + "kg).\n";
                     }
                 }
                 send_msg(client_fd, reply);
@@ -798,47 +814,57 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             
             else if (upper_msg.starts_with("JETTISON ")) {
                 int item_id;
+                int quantity;
 
-                if (!parse_with_arguments(upper_msg, "JETTISON", item_id)) {
+                if (!parse_item_quantity(upper_msg, "JETTISON", item_id, quantity)) {
                     send_msg(client_fd, "400 BAD REQUEST Item ID is invalid\n");
                     continue;
                 }
 
-                int updated_weight = 0;
-                bool found = false;
+                int removed = 0;
+                int freed_weight = 0;
                 
                 {   // Synchronize manifest and payload updates.
                     std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
                     std::lock_guard<std::mutex> weight_lock(weight_mutex);
 
-                    for (size_t i = 0; i < currentUser->manifest.size(); ++i) {
-                        if (currentUser->manifest[i].id == item_id) {
-                            updated_weight = currentUser->manifest[i].weight;
+                    int available = 0;
 
-                            for (size_t j = i; j + 1 < currentUser->manifest.size(); ++j) {
-                                currentUser->manifest[j] = currentUser->manifest[j + 1];
-                            }
-
-                            currentUser->manifest.pop_back();
-                            global_weight -= updated_weight;
-                            found = true;
-
-                            break;
+                    for (const Item &item : currentUser->manifest) {
+                        if (item.id == item_id) {
+                            available++;
                         }
                     }
+
+                    if (available >= quantity) {
+                        auto it = currentUser->manifest.begin();
+                        
+                        while (it != currentUser->manifest.end() && removed < quantity) {
+                            if (it->id == item_id) {
+                                freed_weight += it->weight;
+                                it = currentUser->manifest.erase(it);
+                                removed++;
+                            }
+                            else {
+                                ++it;
+                            }
+                        }
+                        global_weight -= freed_weight;
+                    }
                 }
 
-                if (found) {
-                    { 
-                        std::lock_guard<std::mutex> global_mission_operations_count_lock(global_mission_operations_count_mutex);
-                        global_mission_operations_count++; 
+                if (removed == quantity) {
+                    {
+                        std::lock_guard<std::mutex> count_lock(global_mission_operations_count_mutex);
+                        global_mission_operations_count++;
                     }
 
-                    send_msg(client_fd, "250 Item Jettisoned. (Freed " + std::to_string(updated_weight) + "kg)\n");
+                    send_msg(client_fd, "250 Items Jettisoned. (Freed " + std::to_string(freed_weight) + "kg)\n");
                 }
 
+
                 else {
-                    send_msg(client_fd, "404 NOT FOUND Item not in your manifest\n");
+                    send_msg(client_fd, "403 FORBIDDEN Not enough units in your manifest\n");
                 }
             }
 
