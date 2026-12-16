@@ -9,7 +9,7 @@ CXXFLAGS = -std=c++20 -Wall -g -pthread
 TARGET = server
 
 # Source files
-SRCS = server.cpp logistics.cpp
+SRCS = src/main.cpp src/logistics.cpp src/state.cpp
 
 # Object files
 OBJS = $(SRCS:.cpp=.o)
@@ -26,7 +26,7 @@ test_client: test_client.cpp
 	$(CXX) $(CXXFLAGS) -o test_client test_client.cpp
 
 # Compile source files into object files
-%.o: %.cpp logistics.h
+%.o: %.cpp src/logistics.h src/state.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 # Clean up build files
