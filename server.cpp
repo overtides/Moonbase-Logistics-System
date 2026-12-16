@@ -145,7 +145,7 @@ void help_command(int client_fd, std::string mode) {
     "LOGIN: Initiates connection",
     "HELP: List of available commands",
     "BLUEPRINT: Switches to BluePrint Mode",
-    "CATALOG: Lists all available item types",
+    "CATALOG: Lists all available equipment IDs, names, and categories",
     "SPECS <item_id>: Returns details for a specific item",
     "STATUS (in BLUEPRINT): Returns the Global Mission Operations Count",
     "LOADING: Switches to Loading Mode",
