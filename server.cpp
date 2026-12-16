@@ -12,10 +12,10 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include <fstream> // for reading the port number
-#include <algorithm> // to ensure letter casing does not matter
+#include <fstream>
+#include <algorithm>
 #include <cctype>
-#include <mutex> // for thread-safe usernames
+#include <mutex>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -32,49 +32,49 @@
 #include "logistics.h"
 
 #define PENDING_QUEUE_MAX 10
+#define MAX_COMMAND_LENGTH 1024
 
-// Prevent SIGPIPE when writing to a closed socket; Uses MSG_NOSIGNAL on Linux and SO_NOSIGPIPE on macOS/BSD.
+// Prevent SIGPIPE on socket writes across Linux and macOS/BSD.
 #ifdef MSG_NOSIGNAL
 #define SEND_FLAGS MSG_NOSIGNAL
 #else
 #define SEND_FLAGS 0
 #endif
 
-// Stores user data on server for future sessions
 struct Username {
     std::string user;
     int bunk_id = -1;
     std::vector<Item> manifest;
 
-    // Allows only 1 user to modify manifest at a time
+    // Protect concurrent access to this user's manifest.
     std::mutex manifest_mutex;
 };
 
-// Server configuration settings
+// Server configuration
 struct ServerConfig {
     std::string port;
     std::string db;
 };
 
-// Tracks total payload weight across all users
+// Shared payload weight
 int global_weight = 0;
 
-// Protects shared payload weight across client threads
+// Synchronize access to global payload weight.
 std::mutex weight_mutex;
 
-// Stores registered user accounts
+// Registered user accounts
 std::vector<std::unique_ptr<Username>> usernames;
 
-// Mutex for thread-safe access to usernames
+// Synchronize access to registered users.
 std::mutex username_mutex;
 
-// Protects bunk assignments across client threads
+// Synchronize bunk assignment updates.
 std::mutex bunk_mutex;
 
-// Counts successful STOW and JETTISON operations
+// Successful STOW and JETTISON operation count
 int global_mission_operations_count = 0;
 
-// Protects the global mission operation count
+// Synchronize mission operation count updates.
 std::mutex global_mission_operations_count_mutex;
 
 void send_msg(int client_fd, const std::string &msg) {
@@ -92,11 +92,10 @@ void send_msg(int client_fd, const std::string &msg) {
     }
 }
 
-// User login function, for LOGIN
+// Find an existing user or create a new account.
 Username *login(const std::string &name) {
     std::lock_guard<std::mutex> lock(username_mutex);
 
-    // Determines if the user is returning
     for (size_t i = 0; i < usernames.size(); ++i) {
         if (usernames[i]->user == name) {
             return usernames[i].get();
@@ -129,7 +128,7 @@ void help_command(int client_fd, std::string mode) {
     "STATUS (in PERSONNEL): Returns the User's Personal Statistics",
     "EXIT: Closes the connection" };
 
-    // Prints out every command when user is not logged into a mode
+    // Display all available commands outside a mode.
     if (mode == "N/A") {
         std::string output = "200 Command Success\n";
         for (size_t i = 0; i < commands.size(); ++i) {
@@ -169,23 +168,24 @@ void help_command(int client_fd, std::string mode) {
 
 void blueprint_status(int client_fd) {
     int ops_count = 0;
-    // Accesses and stores global_mission_operations_count
-    { std::lock_guard<std::mutex> global_mission_operations_count_lock(global_mission_operations_count_mutex);
-    ops_count = global_mission_operations_count; }
+    
+    
+    {   // Read the shared operation count under its mutex.
+        std::lock_guard<std::mutex> global_mission_operations_count_lock(global_mission_operations_count_mutex);
+        ops_count = global_mission_operations_count; 
+    }
 
-    // Error, invalid number
     if (ops_count < 0) {
         send_msg(client_fd, "403 FORBIDDEN\n");
     }
 
-    // Returns number of times STOW and JETTISON have been successfully used
     else {
         send_msg(client_fd, "250 Mission Ops: " + std::to_string(ops_count) + "\n");
     }
 }
 
 void catalog_command(int client_fd, const std::vector<Item> &items) {
-    // Stores itemdb categories to a vector
+    // Collect unique item categories.
     std::vector<std::string> categories;
 
     for (size_t i = 0; i < items.size(); ++i) {
@@ -194,19 +194,16 @@ void catalog_command(int client_fd, const std::vector<Item> &items) {
         }
     }
 
-    // If the populated vector is empty
     if (categories.empty()) {
         send_msg(client_fd, "304 NO CONTENT\n");
     }
 
-    // Prints out unique categories
     else {
         std::string output = "210 Command Success\n";
         for (size_t i = 0; i < categories.size(); ++i) {
             output += categories[i];
             output += " ";
         }
-        // Removes trailing whitespace
         output.pop_back();
 
         output += "\n";
@@ -215,7 +212,6 @@ void catalog_command(int client_fd, const std::vector<Item> &items) {
 }
 
 void specs_command(int client_fd, int item_id, const std::vector<Item> &items) {
-    // Vector is empty but the command was successful
     if (items.empty()) {
         send_msg(client_fd, "304 NO CONTENT\n");
         return;
@@ -234,14 +230,14 @@ void specs_command(int client_fd, int item_id, const std::vector<Item> &items) {
         }
     }
 
-    // Item ID does not exist
+    // Handle an unknown item ID.
     send_msg(client_fd, "404 NOT FOUND\n");
 }
 
 void kit_command(int client_fd, Username *currentUser) {
     std::string reply;
 
-    {   // Build the reply while holding the lock; send it after releasing
+    {   // Build the reply under lock; perform socket I/O after unlocking.
         std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
 
         if (currentUser->manifest.empty()) {
@@ -251,7 +247,6 @@ void kit_command(int client_fd, Username *currentUser) {
         else {
             std::string user_items = "250 Assigned Items\n";
 
-            // Iterates through user's manifest and saves matching items
             for (size_t i = 0; i < currentUser->manifest.size(); ++i) {
                 Item &item = currentUser->manifest[i];
                 user_items += item.name + "\n";
@@ -266,10 +261,9 @@ void kit_command(int client_fd, Username *currentUser) {
 }
 
 void personnel_status_command(int client_fd, Username *currentUser) {
-    // Read the bunk assignment while holding the username mutex
     int bunk_id;
 
-    {   // Protect access to bunk_id with the same mutex used by CLAIM
+    {   // Read the bunk assignment under the username mutex.
         std::lock_guard<std::mutex> username_lock(username_mutex);
         bunk_id = currentUser->bunk_id;
     }
@@ -277,12 +271,10 @@ void personnel_status_command(int client_fd, Username *currentUser) {
     std::string user_info = "250 User Information\n";
     user_info += "Agent: " + currentUser->user + " | ";
 
-    // User has claimed a bunk
     if (bunk_id != -1) {
         user_info += "Bunk: #" + std::to_string(bunk_id) + "\n";
     }
 
-    // User has not yet claimed a bunk
     else {
         user_info += "Bunk: Unclaimed\n";
     }
@@ -291,7 +283,7 @@ void personnel_status_command(int client_fd, Username *currentUser) {
 }
 
 void claim_command(int client_fd, Username *currentUser, int bunk_id) {
-    // Only positive bunk ids are valid 
+    // Reject invalid bunk IDs.
     if (bunk_id <= 0) {
         send_msg(client_fd, "404 NOT FOUND Invalid bunk id\n");
         return;
@@ -299,10 +291,8 @@ void claim_command(int client_fd, Username *currentUser, int bunk_id) {
 
     std::string reply;
 
-    {   // Decide the reply while holding the locks; send it after they are released
+    {   // Protect shared bunk and user state while determining the result.
         std::lock_guard<std::mutex> bunk_lock(bunk_mutex);
-        
-        // Locks username mutex, due to bunk_id being stored in the Username struct
         std::lock_guard<std::mutex> username_lock(username_mutex);
         
         bool taken = false;
@@ -331,7 +321,7 @@ void claim_command(int client_fd, Username *currentUser, int bunk_id) {
 }
 
 
-// Loads server configuration from the specified file
+// Parse server settings from the configuration file.
 ServerConfig parse_config(const std::string& filename) {
     std::ifstream file(filename);
 
@@ -351,7 +341,6 @@ ServerConfig parse_config(const std::string& filename) {
                 size_t pos;
                 int port_number = std::stoi(port, &pos);
             
-                // Reject trailing characters and invalid port numbers
                 if (pos != port.length()) {
                     throw std::invalid_argument("Invalid characters detected in port");
                 }
@@ -393,7 +382,7 @@ ServerConfig parse_config(const std::string& filename) {
     return config;
 }
 
-// Trims extra whitespace from message
+// Remove trailing line-ending characters.
 std::string trim_msg(std::string msg) {
     while (msg.size() != 0) {
         if (msg.back() == '\r' || msg.back() == '\n') {
@@ -406,6 +395,7 @@ std::string trim_msg(std::string msg) {
     return msg;
 }
 
+// Validate the LOGIN command without regard to case.
 std::string parse_login(const std::string &msg) {
     if (msg.empty()) {
         return "";
@@ -413,51 +403,41 @@ std::string parse_login(const std::string &msg) {
 
     std::string trimmed_msg = trim_msg(msg);
 
-    // Error, trimmed message only had whitespace
     if (trimmed_msg.empty()) {
         return "";
     }
 
-    // Error, message is too small
     if (trimmed_msg.size() < 7) {
         return "";
     }
 
-
-    // Separates login command from trimmed msg and makes it case insensitive
     std::string cmd = trimmed_msg.substr(0, 5);
     std::transform(cmd.begin(), cmd.end(), cmd.begin(), [](unsigned char c) {
         return static_cast<char>(std::toupper(c));
     });
 
-    // Wrong command given
     if (cmd != "LOGIN") {
         return "";
     }
 
-    // No space found between command and agent's name
     if (trimmed_msg[5] != ' ') {
         return "";
     }
 
     std::string user = trimmed_msg.substr(6);
 
-    // Ensures an empty string was not submitted
     if (user.empty()) {
         return "";
     }
 
-    // Rejects consecutive spaces in usernames
     if (user[0] == ' ') {
         return "";
     }
 
-    // Error, trailing whitespace after username
     if (!user.empty() && user.back() == ' ') {
         return "";
     }
 
-    // There cannot be more than 1 space between everything
     for (size_t i = 0; i + 1 < user.size(); ++i) {
         if (user[i] == ' ' && user[i + 1] == ' ') {
             return "";
@@ -472,24 +452,22 @@ bool parse_with_arguments(const std::string &upper_msg, const std::string &comma
         return false;
     }
 
-    // Make sure the command name matches
+    // Validate the command name and argument separator.
     if (upper_msg.substr(0, command.size()) != command) {
         return false;
     }
 
-    // Make sure there is exactly one space before the argument
     if (upper_msg[command.size()] != ' ') {
         return false;
     }
 
     std::string val = upper_msg.substr(command.size() + 1);
 
-    // Reject empty arguments
     if (val.empty()) {
         return false;
     }
 
-    // Require every character to be a digit
+    // Reject non-numeric arguments.
     for (char c : val) {
         if (!std::isdigit(static_cast<unsigned char>(c))) {
             return false;
@@ -500,12 +478,10 @@ bool parse_with_arguments(const std::string &upper_msg, const std::string &comma
         size_t pos;
         int parsed_id = std::stoi(val, &pos);
 
-        // Confirm the entire string was converted
         if (pos != val.length()) {
             return false;
         }
 
-        // Item IDs and bunk IDs must be positive
         if (parsed_id <= 0) {
             return false;
         }
@@ -514,7 +490,7 @@ bool parse_with_arguments(const std::string &upper_msg, const std::string &comma
         return true;
     }
     catch (const std::exception &) {
-        // Handles numbers outside the range of int
+        // Reject values outside the integer range.
         return false;
     }
 }
@@ -533,16 +509,19 @@ Username* login_command(int client_fd, const std::string &msg, std::string &user
 
 bool recv_command(int client_fd, std::string& pending, std::string& command) {
     while (true) {
-        // Check whether a complete command is already buffered.
+        // Check whether a completed command is already buffered.
         size_t newline = pending.find('\n');
 
         if (newline != std::string::npos) {
-            command = pending.substr(0, newline);
+            // Enforce the maximum command length.
+            if (newline > MAX_COMMAND_LENGTH) {
+                std::cerr << "Rejected oversized client command\n";
+                return false;
+            }
 
-            // Remove the processed command and its newline.
+            command = pending.substr(0, newline);
             pending.erase(0, newline + 1);
 
-            // Remove carriage return if the client uses CRLF.
             if (!command.empty() && command.back() == '\r') {
                 command.pop_back();
             }
@@ -550,17 +529,26 @@ bool recv_command(int client_fd, std::string& pending, std::string& command) {
             return true;
         }
 
-        // Receive more data if no complete command is available.
+        // Reject incomplete commands that exceed the limit.
+        if (pending.size() > MAX_COMMAND_LENGTH) {
+            std::cerr << "Rejected oversized client command\n";
+            return false;
+        }
+
+        // Limit reads to the remaining command capacity plus one byte.
         char buffer[2048];
 
-        ssize_t bytes_received = recv(client_fd, buffer, sizeof(buffer), 0);
+        size_t remaining = MAX_COMMAND_LENGTH - pending.size();
+        size_t receive_limit = std::min(sizeof(buffer), remaining + 1);
+
+        ssize_t bytes_received = recv(client_fd, buffer, receive_limit, 0);
 
         if (bytes_received > 0) {
             pending.append(buffer, static_cast<size_t>(bytes_received));
         }
 
         else if (bytes_received == 0) {
-            std::cout << "The client has been disconnected\n";
+            std::cout << "Client disconnected\n";
             return false;
         }
 
@@ -586,9 +574,10 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
     char s[INET6_ADDRSTRLEN];
     inet_ntop(their_addr.ss_family, get_in_addr((struct sockaddr *)&their_addr), s, sizeof s);
 
+    // Log the remote client address.
     std::cout << "Moonbase Logistics: connection from " << s << std::endl;
 
-    // Send a welcome message to test connectivity
+    // Send the initial connection greeting.
     send_msg(client_fd, "Moonbase Logistics Systems welcomes you. Please log in to continue.\n");
 
     Username* currentUser = nullptr;
@@ -599,6 +588,7 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
     std::string msg;
     std::string mode = "N/A";
 
+    // Process authentication commands until login succeeds.
     while (!loggedIn) {
         if (!recv_command(client_fd, pending, msg)) {
             close(client_fd);
@@ -606,14 +596,14 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             return;
         }
 
-        // Makes command case-insensitive
+        // Normalize command input for case-insensitive matching.
         std::string upper_msg = msg;
 
         std::transform(upper_msg.begin(), upper_msg.end(), upper_msg.begin(), [](unsigned char c) {
             return static_cast<char>(std::toupper(c));
         });
 
-        // Checks if EXIT was given before login
+        // Handle EXIT before authentication.
         if (upper_msg == "EXIT") {
             send_msg(client_fd, "200 BYE\n");
             close(client_fd);
@@ -621,14 +611,14 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             return;
         }
 
-        // Parse login command
+        // Authenticate the client.
         std::string user = parse_login(msg);
 
         if (user.empty()) {
             send_msg(client_fd, "400 BAD REQUEST Invalid username format\n");
             continue;
         }
-        // Attempt to log in user, using case-sensitive username
+
         currentUser = login_command(client_fd, msg, username);
 
         if (currentUser != nullptr) {
@@ -636,20 +626,22 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
         }
     }
 
+    // Process commands for the authenticated session.
     while (loggedIn) {
         if (!recv_command(client_fd, pending, msg)) {
             close(client_fd);
             std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
             return;
         }
-        // Makes command case-insensitive
+
+        // Normalize command input for case-insensitive matching.
         std::string upper_msg = msg;
 
         std::transform(upper_msg.begin(), upper_msg.end(), upper_msg.begin(), [](unsigned char c) {
             return static_cast<char>(std::toupper(c));
         });
 
-        // Allows logged-in users to exit the server
+        // Handle EXIT and close the connection.
         if (upper_msg == "EXIT") {
             send_msg(client_fd, "200 BYE\n");
             close(client_fd);
@@ -657,14 +649,13 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             return;
         }
 
-        // Prints every command, since user has not selected a mode yet
         if (upper_msg == "HELP" && mode == "N/A") {
             help_command(client_fd, mode);
             continue;
         }
 
 
-        // User has entered a mode
+        // Update the active command mode.
         if (upper_msg == "BLUEPRINT") {
             mode = upper_msg;
             send_msg(client_fd, "210 Switched to " + mode + " Mode\n");
@@ -681,20 +672,18 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             continue;
         }
 
-        // Error, user has not entered a mode yet and is trying to use mode-specific commands
+        // Reject mode-specific commands until a mode is selected.
         if (mode == "N/A" && upper_msg != "HELP" && upper_msg != "EXIT") {
             send_msg(client_fd, "503 Bad sequence of commands. Must enter a mode first.\n");
             continue;
         }
 
-        // Handles BLUEPRINT commands
+        // BLUEPRINT mode command handlers
         if (mode == "BLUEPRINT") {
-            // Lists all available item types
             if (upper_msg == "CATALOG") {
                 catalog_command(client_fd, items);
             }
 
-            // Returns details for a specific item
             else if (upper_msg.starts_with("SPECS ")) {
                 int item_id;
 
@@ -705,12 +694,10 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                 specs_command(client_fd, item_id, items);
             }
 
-            // Returns the total number of successful STOW and JETTISON operations
             else if (upper_msg == "STATUS") {
                 blueprint_status(client_fd);
             }
 
-            // Requests a list of available commands for Blueprint Mode
             else if (upper_msg == "HELP") {
                 help_command(client_fd, mode);
             }
@@ -720,36 +707,30 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             }
         }
 
-        // Handles LOADING commands
+        // LOADING mode command handlers
         else if (mode == "LOADING") {
             // Attempts to add an item to the rocket
             if (upper_msg.starts_with("STOW ")) {
                 int item_id;
-            
-                // Error, could not find matching item id
-                
+                            
                 if (!parse_with_arguments(upper_msg, "STOW", item_id)) {
                     send_msg(client_fd, "400 BAD REQUEST Item ID is invalid\n");
                     continue;
                 }
 
-                // Checks if item exists
                 Item item = get_item_by_id(items, item_id);
 
-                // Error, searched item does not exist
                 if (item.id == -1) {
                     send_msg(client_fd, "404 NOT FOUND Item doesn't exist\n");
                     continue;
                 }
 
-                // Adds item and updates weight
                 std::string reply;
-                {   // Decide the reply while holding the locks; send it after they are released
-                    // Lock the current user's manifest and the global payload weight
+                {   // Protect manifest and payload updates.
                     std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
                     std::lock_guard<std::mutex> weight_lock(weight_mutex);
 
-                    // Prevent duplicate items in a user's manifest
+                    // Enforce one copy of each item per user.
                     bool stowed = false;
 
                     for (size_t i = 0; i < currentUser->manifest.size(); ++i) {
@@ -759,22 +740,17 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                         }
                     }
 
-                    // Item has already been stowed
                     if (stowed) {
                         reply = "403 FORBIDDEN Item has already been stowed\n";
                     }
 
-                    // Check the global payload weight, including every user's cargo
+                    // // Enforce the shared payload capacity limit.
                     else if (global_weight + item.weight <= capacity) {
-                        // Add item to the current user's manifest and update global payload weight
                         currentUser->manifest.push_back(item);
                         global_weight += item.weight;
 
-                        // Update the number of successful STOW/JETTISON operations
-                        {
-                            std::lock_guard<std::mutex> count_lock(
-                                global_mission_operations_count_mutex
-                            );
+                        {   // Update the successful loading operation count.
+                            std::lock_guard<std::mutex> count_lock(global_mission_operations_count_mutex);
 
                             global_mission_operations_count++;
                         }
@@ -792,7 +768,6 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             else if (upper_msg.starts_with("JETTISON ")) {
                 int item_id;
 
-                // Error, could not find matching item id
                 if (!parse_with_arguments(upper_msg, "JETTISON", item_id)) {
                     send_msg(client_fd, "400 BAD REQUEST Item ID is invalid\n");
                     continue;
@@ -801,7 +776,7 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                 int updated_weight = 0;
                 bool found = false;
                 
-                {   // Protect manifest and global payload weight
+                {   // Synchronize manifest and payload updates.
                     std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
                     std::lock_guard<std::mutex> weight_lock(weight_mutex);
 
@@ -838,8 +813,9 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
 
             else if (upper_msg == "MANIFEST") {
                 std::string manifest_items;
-                {   // Build the list while holding the locks; send after they are released
+                {   // Collect manifest entries while protecting shared state.
                     std::lock_guard<std::mutex> username_lock(username_mutex);
+
                     for (size_t i = 0; i < usernames.size(); ++i) {
                         std::lock_guard<std::mutex> manifest_lock(usernames[i]->manifest_mutex);
 
@@ -860,7 +836,6 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             }
 
 
-            // Displays current payload capacity usage
             else if (upper_msg == "STATUS") {
                 int total_weight = 0;
 
@@ -957,7 +932,6 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                     progress_bar += "####################";
                 }
 
-                // Error has occurred, cannot display progress bar
                 else {
                     progress_bar += "ERROR";
                 }
@@ -975,7 +949,7 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             }
         }
     
-        // Handles PERSONNEL commands
+        // PERSONNEL mode command handlers
         else if (mode == "PERSONNEL") {
             // Note: unlimited number of bunks
             if (upper_msg.starts_with("CLAIM ")) {
@@ -992,7 +966,6 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                 kit_command(client_fd, currentUser);
             }
 
-            // Returns the current user's personnel information
             else if (upper_msg == "STATUS") {
                 personnel_status_command(client_fd, currentUser);
             }
@@ -1004,10 +977,9 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
             else {
                 send_msg(client_fd, "400 BAD REQUEST\n");
             }
-
         }
-
     }
+
     close(client_fd);
     std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
 }
@@ -1021,7 +993,7 @@ int main(int argc, char *argv[]) {
     int yes = 1;
     int rv;
 
-    // Read the configuration file path from the command-line argument
+    // Load server configuration.
     if (argc != 2) {
         std::cerr << "Usage: " << argv[0] << " <config_file>" << std::endl;
         return 1;
@@ -1093,7 +1065,7 @@ int main(int argc, char *argv[]) {
             continue;
         }
 
-        // Prevent SIGPIPE from terminating the server if a client disconnects (macOS)
+        // Enable macOS socket-level SIGPIPE suppression.
         #ifdef SO_NOSIGPIPE
                 int no_sigpipe = 1;
 
@@ -1104,7 +1076,7 @@ int main(int argc, char *argv[]) {
                 }
         #endif
 
-        // Handle each client connection in a detached thread
+        // Run each client session in a separate thread.
         std::jthread thread(handle_client, client_fd, their_addr, std::ref(items), capacity);
         thread.detach();
     }
