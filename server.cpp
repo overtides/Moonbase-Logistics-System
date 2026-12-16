@@ -36,7 +36,8 @@
 #include <chrono>
 #include <sstream>
 
-#include "logistics.h"
+#include "src/logistics.h"
+#include "src/state.h"
 
 #define PENDING_QUEUE_MAX 10
 #define MAX_COMMAND_LENGTH 1024
@@ -50,53 +51,11 @@
 #define SEND_FLAGS 0
 #endif
 
-struct Username {
-    std::string user;
-    int bunk_id = -1;
-    std::vector<Item> manifest;
-
-    // Protect concurrent access to this user's manifest.
-    std::mutex manifest_mutex;
-};
-
 // Server configuration
 struct ServerConfig {
     std::string port;
     std::string db;
 };
-
-// Shared payload weight
-int global_weight = 0;
-
-// Synchronize access to global payload weight.
-std::mutex weight_mutex;
-
-// Registered user accounts
-std::vector<std::unique_ptr<Username>> usernames;
-
-// Synchronize access to registered users.
-std::mutex username_mutex;
-
-// Synchronize bunk assignment updates.
-std::mutex bunk_mutex;
-
-// Successful STOW and JETTISON operation count
-int global_mission_operations_count = 0;
-
-// Synchronize mission operation count updates.
-std::mutex global_mission_operations_count_mutex;
-
-// Set by the signal handler when the server should shut down.
-volatile sig_atomic_t shutdown_requested = 0;
-
-// Sockets of the clients that are currently connected.
-std::set<int> active_clients;
-
-// Synchronize access to the active client list.
-std::mutex clients_mutex;
-
-// Signals when a client thread has finished.
-std::condition_variable clients_cv;
 
 void send_msg(int client_fd, const std::string &msg) {
     size_t total_sent = 0;

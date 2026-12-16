@@ -9,11 +9,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY server.cpp logistics.cpp ./
-COPY logistics.h ./
+COPY src ./src
 
 RUN g++ -std=c++20 -Wall -Wextra -pthread \
-    server.cpp logistics.cpp \
+    src/main.cpp src/logistics.cpp src/state.cpp \
     -o server
 
 # Stage 2: Run the server
