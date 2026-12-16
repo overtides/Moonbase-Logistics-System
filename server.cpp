@@ -877,92 +877,28 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
 
                 std::string progress_bar = "[";
 
-                if (percentage < 3.0) {
-                    progress_bar += "....................";
-                }
-
-                else if (percentage < 8.0) {
-                    progress_bar += "#...................";
-                }
-
-                else if (percentage < 13.0) {
-                    progress_bar += "##..................";
-                }
-
-                else if (percentage < 18.0) {
-                    progress_bar += "###.................";
-                }
-
-                else if (percentage < 23.0) {
-                    progress_bar += "####................";
-                }
-
-                else if (percentage < 28.0) {
-                    progress_bar += "#####...............";
-                }
-
-                else if (percentage < 33.0) {
-                    progress_bar += "######..............";
-                }
-
-                else if (percentage < 38.0) {
-                    progress_bar += "#######.............";
-                }
-
-                else if (percentage < 43.0) {
-                    progress_bar += "########............";
-                }
-
-                else if (percentage < 48.0) {
-                    progress_bar += "#########...........";
-                } 
-
-                else if (percentage < 53.0) {
-                    progress_bar += "##########..........";
-                }
-
-                else if (percentage < 58.0) {
-                    progress_bar += "###########.........";
-                }
-
-                else if (percentage < 63.0) {
-                    progress_bar += "############........";
-                }
-
-                else if (percentage < 68.0) {
-                    progress_bar += "#############.......";
-                }
-
-                else if (percentage < 73.0) {
-                    progress_bar += "##############......";
-                }
-
-                else if (percentage < 78.0) {
-                    progress_bar += "###############.....";
-                }
-
-                else if (percentage < 83.0) {
-                    progress_bar += "################....";
-                }
-
-                else if (percentage < 88.0) {
-                    progress_bar += "#################...";
-                }
-
-                else if (percentage < 93.0) {
-                    progress_bar += "##################..";
-                }
-
-                else if (percentage < 98.0) {
-                    progress_bar += "###################.";
-                }
-
-                else if (percentage <= 100.0) {
-                    progress_bar += "####################";
+                if (percentage > 100.0 || !(percentage <= 100)) {
+                    progress_bar += "ERROR";
                 }
 
                 else {
-                    progress_bar += "ERROR";
+                    int filled = 0;
+
+                    for (double threshold = 3.0; threshold <= 98.0; threshold += 5.0) {
+                        if (percentage >= threshold) {
+                            ++filled;
+                        }
+                    }
+
+                    for (int i = 0; i < 20; ++i) {
+                        if (i < filled) {
+                            progress_bar += "#";
+                        }
+
+                        else {
+                            progress_bar += ".";
+                        }
+                    }
                 }
 
                 progress_bar += "]";
