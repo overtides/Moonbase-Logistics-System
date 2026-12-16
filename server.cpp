@@ -29,6 +29,11 @@
 #include <cstdlib>
 #include <cerrno>
 #include <sys/time.h>
+#include <csignal>
+#include <set>
+#include <condition_variable>
+#include <poll.h>
+#include <chrono>
 
 #include "logistics.h"
 
@@ -78,6 +83,18 @@ int global_mission_operations_count = 0;
 
 // Synchronize mission operation count updates.
 std::mutex global_mission_operations_count_mutex;
+
+// Set by the signal handler when the server should shut down.
+volatile sig_atomic_t shutdown_requested = 0;
+
+// Sockets of the clients that are currently connected.
+std::set<int> active_clients;
+
+// Synchronize access to the active client list.
+std::mutex clients_mutex;
+
+// Signals when a client thread has finished.
+std::condition_variable clients_cv;
 
 void send_msg(int client_fd, const std::string &msg) {
     size_t total_sent = 0;
@@ -606,7 +623,6 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
     // Process authentication commands until login succeeds.
     while (!loggedIn) {
         if (!recv_command(client_fd, pending, msg)) {
-            close(client_fd);
             std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
             return;
         }
@@ -621,7 +637,6 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
         // Handle EXIT before authentication.
         if (upper_msg == "EXIT") {
             send_msg(client_fd, "200 BYE\n");
-            close(client_fd);
             std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
             return;
         }
@@ -644,7 +659,6 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
     // Process commands for the authenticated session.
     while (loggedIn) {
         if (!recv_command(client_fd, pending, msg)) {
-            close(client_fd);
             std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
             return;
         }
@@ -659,7 +673,6 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
         // Handle EXIT and close the connection.
         if (upper_msg == "EXIT") {
             send_msg(client_fd, "200 BYE\n");
-            close(client_fd);
             std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
             return;
         }
@@ -759,8 +772,8 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                         reply = "403 FORBIDDEN Item has already been stowed\n";
                     }
 
-                    // // Enforce the shared payload capacity limit.
-                    else if (global_weight + item.weight <= capacity) {
+                    // Enforce the shared payload capacity limit.
+                    else if (can_stow(global_weight, item, capacity)) {
                         currentUser->manifest.push_back(item);
                         global_weight += item.weight;
 
@@ -995,8 +1008,27 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
         }
     }
 
-    close(client_fd);
     std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
+}
+
+// Request a clean shutdown (when Ctrl+C is pressed or the server is terminated).
+void handle_shutdown_signal(int) {
+    shutdown_requested = 1;
+}
+
+// Close a client's socket and remove it from the active client list.
+void finish_client(int client_fd) {
+    std::lock_guard<std::mutex> lock(clients_mutex);
+
+    close(client_fd);
+    active_clients.erase(client_fd);
+    clients_cv.notify_all();
+}
+
+// Thread entry point: serve one client, then release its socket.
+void client_thread(int client_fd, struct sockaddr_storage their_addr, std::vector<Item> &items, int capacity) {
+    handle_client(client_fd, their_addr, items, capacity);
+    finish_client(client_fd);
 }
 
 int main(int argc, char *argv[]) {
@@ -1069,14 +1101,45 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
 
+    // Shut down cleanly on Ctrl+C (SIGINT) or SIGTERM. SA_RESTART is not set, so blocking calls are interrupted when a signal arrives.
+    struct sigaction shutdown_action;
+    memset(&shutdown_action, 0, sizeof shutdown_action);
+    shutdown_action.sa_handler = handle_shutdown_signal;
+    sigemptyset(&shutdown_action.sa_mask);
+    sigaction(SIGINT, &shutdown_action, NULL);
+    sigaction(SIGTERM, &shutdown_action, NULL);
+
     std::cout << "Moonbase Logistics: waiting for connections..." << std::endl;
 
-    while (true) {
+    while (!shutdown_requested) {
+        // Wake up once a second so a shutdown request is noticed even when nobody connects.
+        struct pollfd listen_poll;
+        listen_poll.fd = listen_fd;
+        listen_poll.events = POLLIN;
+        listen_poll.revents = 0;
+
+        int ready = poll(&listen_poll, 1, 1000);
+
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+
+            perror("poll");
+            break;
+        }
+
+        if (ready == 0) {
+            continue;
+        }
+
         sin_size = sizeof their_addr;
         client_fd = accept(listen_fd, (struct sockaddr *)&their_addr, &sin_size);
 
         if (client_fd == -1) {
-            perror("accept");
+            if (errno != EINTR) {
+                perror("accept");
+            }
             continue;
         }
 
@@ -1108,11 +1171,33 @@ int main(int argc, char *argv[]) {
                 }
         #endif
 
+        // Track the client so shutdown can disconnect it.
+        {
+            std::lock_guard<std::mutex> lock(clients_mutex);
+            active_clients.insert(client_fd);
+        }
+
         // Run each client session in a separate thread.
-        std::jthread thread(handle_client, client_fd, their_addr, std::ref(items), capacity);
+        std::jthread thread(client_thread, client_fd, their_addr, std::ref(items), capacity);
         thread.detach();
     }
 
+    std::cout << "Moonbase Logistics: shutting down..." << std::endl;
     close(listen_fd);
+
+    {   // Disconnect every client, then wait for their threads to finish.
+        std::unique_lock<std::mutex> lock(clients_mutex);
+
+        for (int fd : active_clients) {
+            shutdown(fd, SHUT_RDWR);
+        }
+
+        if (!clients_cv.wait_for(lock, std::chrono::seconds(10), [] { return active_clients.empty(); })) {
+            std::cerr << "Clients did not disconnect in time. Forcing exit." << std::endl;
+            std::_Exit(1);
+        }
+    }
+
+    std::cout << "Moonbase Logistics: shutdown complete." << std::endl;
     return 0;
 }

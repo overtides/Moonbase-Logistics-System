@@ -1,6 +1,7 @@
 # Moonbase Logistics System
 
 [![Build and Test](https://github.com/overtides/Moonbase-Logistics-System/actions/workflows/build-and-test.yml/badge.svg)](https://github.com/overtides/Moonbase-Logistics-System/actions/workflows/build-and-test.yml)
+[![Build and Publish Docker Image](https://github.com/overtides/Moonbase-Logistics-System/actions/workflows/publish.yml/badge.svg)](https://github.com/overtides/Moonbase-Logistics-System/actions/workflows/publish.yml)
 
 A multithreaded TCP server written in C++20 that simulates logistics operations aboard a lunar mission. The system supports user login, equipment catalog searches, payload management, and crew bunk assignments through a text-based command interface.
 
@@ -132,7 +133,6 @@ docker stop --time 30 CONTAINER_ID
 
 Docker sends `SIGTERM` and waits up to 30 seconds before forcibly stopping the container.
 
-**Note:** Graceful shutdown handling is not yet implemented in the server.
 
 ### Pull the published image
 
