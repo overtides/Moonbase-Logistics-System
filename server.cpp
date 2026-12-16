@@ -28,11 +28,13 @@
 #include <functional>
 #include <cstdlib>
 #include <cerrno>
+#include <sys/time.h>
 
 #include "logistics.h"
 
 #define PENDING_QUEUE_MAX 10
 #define MAX_COMMAND_LENGTH 1024
+#define CLIENT_TIMEOUT_SECONDS 30
 
 // Prevent SIGPIPE on socket writes across Linux and macOS/BSD.
 #ifdef MSG_NOSIGNAL
@@ -83,8 +85,19 @@ void send_msg(int client_fd, const std::string &msg) {
     while (total_sent < msg.size()) {
         ssize_t bytes_sent = send(client_fd, msg.data() + total_sent, msg.size() - total_sent, SEND_FLAGS);
 
+        if (bytes_sent < 0 && errno == EINTR) {
+            continue;
+        }
+
         if (bytes_sent <= 0) {
-            perror("send_msg");
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                std::cerr << "Client send timeout\n";
+            }
+            else {
+                perror("send_msg");
+            }
+
+            shutdown(client_fd, SHUT_RDWR);
             return;
         }
 
@@ -555,6 +568,11 @@ bool recv_command(int client_fd, std::string& pending, std::string& command) {
         else {
             if (errno == EINTR) {
                 continue;
+            }
+
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                std::cerr << "Client receive timeout\n";
+                return false;
             }
 
             perror("recv");
@@ -1062,6 +1080,23 @@ int main(int argc, char *argv[]) {
 
         if (client_fd == -1) {
             perror("accept");
+            continue;
+        }
+
+        // Configure send and receive timeouts.
+        struct timeval timeout;
+        timeout.tv_sec = CLIENT_TIMEOUT_SECONDS;
+        timeout.tv_usec = 0;
+
+        if (setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == -1) {
+            perror("setsockopt SO_RCVTIMEO");
+            close(client_fd);
+            continue;
+        }
+
+        if (setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) == -1) {
+            perror("setsockopt SO_SNDTIMEO");
+            close(client_fd);
             continue;
         }
 
