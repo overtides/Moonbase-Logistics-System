@@ -257,8 +257,8 @@ bool test_tcp_message_framing() {
         "SPECS <item_id>: Returns details for a specific item\n"
         "STATUS (in BLUEPRINT): Returns the Global Mission Operations Count\n"
         "LOADING: Switches to Loading Mode\n"
-        "STOW <item_id>: Attempts to add item to rocket\n"
-        "JETTISON <item_id>: Removes an item from rocket\n"
+        "STOW <item_id> <quantity>: Adds multiple items to rocket\n"
+        "JETTISON <item_id> <quantity>: Removes multiple items from rocket\n"
         "MANIFEST: Lists all items currently loaded\n"
         "STATUS (in LOADING): Returns a Visual Progress Bar representing payload capacity\n"
         "PERSONNEL: Switches to Personnel Mode\n"
@@ -427,8 +427,8 @@ int main() {
             "SPECS <item_id>: Returns details for a specific item\n"
             "STATUS (in BLUEPRINT): Returns the Global Mission Operations Count\n"
             "LOADING: Switches to Loading Mode\n"
-            "STOW <item_id>: Attempts to add item to rocket\n"
-            "JETTISON <item_id>: Removes an item from rocket\n"
+            "STOW <item_id> <quantity>: Adds multiple items to rocket\n"
+            "JETTISON <item_id> <quantity>: Removes multiple items from rocket\n"
             "MANIFEST: Lists all items currently loaded\n"
             "STATUS (in LOADING): Returns a Visual Progress Bar representing payload capacity\n"
             "PERSONNEL: Switches to Personnel Mode\n"
@@ -490,8 +490,8 @@ int main() {
             1
         },
         {
-            "STOW 111",
-            "250 Item Stowed. Payload: 45kg / 500kg\n",
+            "STOW 111 1",
+            "250 Items Stowed. Payload: 45kg / 500kg\n",
             1
         },
         {
@@ -501,8 +501,8 @@ int main() {
             2
         },
         {
-            "JETTISON 111",
-            "250 Item Jettisoned. (Freed 45kg)\n",
+            "JETTISON 111 1",
+            "250 Items Jettisoned. (Freed 45kg)\n",
             1
         },
         {
