@@ -145,7 +145,7 @@ void help_command(int client_fd, std::string mode) {
     "LOGIN: Initiates connection",
     "HELP: List of available commands",
     "BLUEPRINT: Switches to BluePrint Mode",
-    "CATALOG: Lists all available item types",
+    "CATALOG: Lists all available equipment IDs, names, and categories",
     "SPECS <item_id>: Returns details for a specific item",
     "STATUS (in BLUEPRINT): Returns the Global Mission Operations Count",
     "LOADING: Switches to Loading Mode",
@@ -225,14 +225,16 @@ void catalog_command(int client_fd, const std::vector<Item> &items) {
         }
     }
 
-    if (categories.empty()) {
+    if (items.empty()) {
         send_msg(client_fd, "304 NO CONTENT\n");
     }
 
     else {
         std::string output = "210 Command Success\n";
-        for (const auto& category : categories) {
-            output += category + "\n";
+        for (const auto& item : items) {
+            output += "ID: " + std::to_string(item.id);
+            output += " | Name: " + item.name;
+            output += " | Category: " + item.category + "\n";
         }
 
         send_msg(client_fd, output);

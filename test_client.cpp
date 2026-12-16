@@ -253,7 +253,7 @@ bool test_tcp_message_framing() {
         "LOGIN: Initiates connection\n"
         "HELP: List of available commands\n"
         "BLUEPRINT: Switches to BluePrint Mode\n"
-        "CATALOG: Lists all available item types\n"
+        "CATALOG: Lists all available equipment IDs, names, and categories\n"
         "SPECS <item_id>: Returns details for a specific item\n"
         "STATUS (in BLUEPRINT): Returns the Global Mission Operations Count\n"
         "LOADING: Switches to Loading Mode\n"
@@ -303,20 +303,24 @@ bool test_tcp_message_framing() {
     }
 
     // Verify that CATALOG returns one category per line.
-    if (!receive_response(client_fd, pending, response, 9) ||
+    if (!receive_response(client_fd, pending, response, 13) ||
         response !=
             "210 Command Success\n"
-            "Life Support\n"
-            "Medical\n"
-            "Safety\n"
-            "Power\n"
-            "Electronics\n"
-            "Supplies\n"
-            "Maintenance\n"
-            "Science\n") {
-        std::cout << "[FAIL] Unexpected CATALOG response:\n" << response;
-        close(client_fd);
-        return false;
+            "ID: 111 | Name: Oxygen Tank | Category: Life Support\n"
+            "ID: 112 | Name: Water Storage Unit | Category: Life Support\n"
+            "ID: 113 | Name: Emergency Medical Kit | Category: Medical\n"
+            "ID: 114 | Name: Radiation Shielding Panel | Category: Safety\n"
+            "ID: 115 | Name: Portable Generator | Category: Power\n"
+            "ID: 116 | Name: Solar Panel Array | Category: Power\n"
+            "ID: 117 | Name: Navigation Computer | Category: Electronics\n"
+            "ID: 118 | Name: Communication Beacon | Category: Electronics\n"
+            "ID: 119 | Name: Emergency Food Supply | Category: Supplies\n"
+            "ID: 120 | Name: Repair Toolkit | Category: Maintenance\n"
+            "ID: 121 | Name: Scientific Research Module | Category: Science\n"
+            "ID: 122 | Name: Thermal Regulation Unit | Category: Life Support\n") {
+                std::cout << "[FAIL] Unexpected CATALOG response:\n" << response;
+                close(client_fd);
+                return false;
     }
 
     // Verify that the following SPECS response remains intact.
@@ -419,7 +423,7 @@ int main() {
             "LOGIN: Initiates connection\n"
             "HELP: List of available commands\n"
             "BLUEPRINT: Switches to BluePrint Mode\n"
-            "CATALOG: Lists all available item types\n"
+            "CATALOG: Lists all available equipment IDs, names, and categories\n"
             "SPECS <item_id>: Returns details for a specific item\n"
             "STATUS (in BLUEPRINT): Returns the Global Mission Operations Count\n"
             "LOADING: Switches to Loading Mode\n"
@@ -440,15 +444,19 @@ int main() {
         {
             "CATALOG",
             "210 Command Success\n"
-            "Life Support\n"
-            "Medical\n"
-            "Safety\n"
-            "Power\n"
-            "Electronics\n"
-            "Supplies\n"
-            "Maintenance\n"
-            "Science\n",
-            9
+            "ID: 111 | Name: Oxygen Tank | Category: Life Support\n"
+            "ID: 112 | Name: Water Storage Unit | Category: Life Support\n"
+            "ID: 113 | Name: Emergency Medical Kit | Category: Medical\n"
+            "ID: 114 | Name: Radiation Shielding Panel | Category: Safety\n"
+            "ID: 115 | Name: Portable Generator | Category: Power\n"
+            "ID: 116 | Name: Solar Panel Array | Category: Power\n"
+            "ID: 117 | Name: Navigation Computer | Category: Electronics\n"
+            "ID: 118 | Name: Communication Beacon | Category: Electronics\n"
+            "ID: 119 | Name: Emergency Food Supply | Category: Supplies\n"
+            "ID: 120 | Name: Repair Toolkit | Category: Maintenance\n"
+            "ID: 121 | Name: Scientific Research Module | Category: Science\n"
+            "ID: 122 | Name: Thermal Regulation Unit | Category: Life Support\n",
+            13
         },
         {
             "SPECS 111",
