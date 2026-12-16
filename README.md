@@ -7,7 +7,8 @@ A multithreaded TCP server written in C++20 that simulates logistics operations 
 
 ## Features
 
-- **Multithreaded TCP Server:** Handles multiple client connections concurrently.
+- **Multithreaded TCP Server:** Handles multiple client connections concurrently, with a configurable-in-code maximum of 64 simultaneous connections.
+- **Connection Limit:** Rejects additional connections with a `503 SERVER BUSY` response when the maximum number of active clients is reached.
 - **Cross-Platform Support:** Supports Linux and macOS with platform-specific socket handling.
 - **User Login:** Identity-based (username only) and intended for simulation purposes, not security.
 - **Blueprint Mode:** Browse equipment categories, retrieve item specifications, and check mission operations status.
@@ -78,6 +79,20 @@ LOGIN Rachel
 ```
 
 After a successful login, enter `HELP` to view the available commands.
+
+## Connection Limit
+
+The server supports up to **64 simultaneous client connections** by default.
+
+When the maximum number of active connections is reached, additional clients are rejected with:
+
+```text
+503 SERVER BUSY Too many connections. Try again later.
+```
+
+A connection slot becomes available when an existing client disconnects or times out.
+
+The maximum number of simultaneous client connections is controlled by the `MAX_CLIENTS` constant in `server.cpp`.
 
 ## Docker
 
