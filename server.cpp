@@ -213,13 +213,10 @@ void catalog_command(int client_fd, const std::vector<Item> &items) {
 
     else {
         std::string output = "210 Command Success\n";
-        for (size_t i = 0; i < categories.size(); ++i) {
-            output += categories[i];
-            output += " ";
+        for (const auto& category : categories) {
+            output += category + "\n";
         }
-        output.pop_back();
 
-        output += "\n";
         send_msg(client_fd, output);
     }
 }
@@ -831,6 +828,7 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
 
             else if (upper_msg == "MANIFEST") {
                 std::string manifest_items;
+
                 {   // Collect manifest entries while protecting shared state.
                     std::lock_guard<std::mutex> username_lock(username_mutex);
 
@@ -838,14 +836,13 @@ void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vecto
                         std::lock_guard<std::mutex> manifest_lock(usernames[i]->manifest_mutex);
 
                         for (size_t j = 0; j < usernames[i]->manifest.size(); ++j) {
-                            manifest_items += usernames[i]->manifest[j].name + " ";
+                            manifest_items += usernames[i]->manifest[j].name + "\n";
                         }
                     }
                 }
 
                 if (!manifest_items.empty()) {
-                    manifest_items.pop_back();
-                    send_msg(client_fd, "250 Manifest\n" + manifest_items + "\n");
+                    send_msg(client_fd, "250 Manifest\n" + manifest_items);
                 }
 
                 else {
