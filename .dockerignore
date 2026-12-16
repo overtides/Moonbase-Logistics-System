@@ -1,0 +1,15 @@
+
+.git
+.github
+.gitignore
+
+server
+test_client
+test_client.cpp
+
+*.o
+*.out
+
+.DS_Store
+.vscode
+.idea
