@@ -78,6 +78,86 @@ LOGIN Rachel
 
 After a successful login, enter `HELP` to view the available commands.
 
+## Docker
+
+The project can also be built and run using Docker.
+
+### Requirements
+
+- Docker Desktop or Docker Engine
+
+### Build the Docker image locally
+
+From the repository root:
+
+```bash
+docker build -t moonbase-logistics:local .
+```
+
+### Run the container
+
+```bash
+docker run --rm -p 3490:3490 moonbase-logistics:local
+```
+
+The server listens on port `3490` inside the container.
+
+### Connect to the server
+
+Open another terminal:
+
+```bash
+nc localhost 3490
+```
+
+Log in using:
+
+```text
+LOGIN Rachel
+```
+
+### Stop the container
+
+Open another terminal and run:
+
+```bash
+docker ps
+```
+
+Find the container ID, then stop it:
+
+```bash
+docker stop --time 30 CONTAINER_ID
+```
+
+Docker sends `SIGTERM` and waits up to 30 seconds before forcibly stopping the container.
+
+**Note:** Graceful shutdown handling is not yet implemented in the server.
+
+### Pull the published image
+
+Once a version has been published to GHCR, pull it using:
+
+```bash
+docker pull ghcr.io/overtides/moonbase-logistics-system:latest
+```
+
+### Run the published image
+
+Run the following command from your terminal:
+
+```bash
+docker run --rm -p 3490:3490 \
+    ghcr.io/overtides/moonbase-logistics-system:latest
+```
+
+### View container logs
+
+```bash
+docker logs CONTAINER_ID
+```
+
+
 ## Example Session
 
 A typical flow after connecting with `nc localhost 3490` (commands shown; the server replies to each one):
