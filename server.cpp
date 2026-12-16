@@ -40,6 +40,7 @@
 #define PENDING_QUEUE_MAX 10
 #define MAX_COMMAND_LENGTH 1024
 #define CLIENT_TIMEOUT_SECONDS 30
+#define MAX_CLIENTS 64
 
 // Prevent SIGPIPE on socket writes across Linux and macOS/BSD.
 #ifdef MSG_NOSIGNAL
@@ -1171,10 +1172,24 @@ int main(int argc, char *argv[]) {
                 }
         #endif
 
-        // Track the client so shutdown can disconnect it.
+        // Track the client so shutdown can disconnect it, unless the server is full.
+        bool server_busy = false;
         {
             std::lock_guard<std::mutex> lock(clients_mutex);
-            active_clients.insert(client_fd);
+
+            if (active_clients.size() >= MAX_CLIENTS) {
+                server_busy = true;
+            }
+
+            else {
+                active_clients.insert(client_fd);
+            }
+        }
+
+        if (server_busy) {
+            send_msg(client_fd, "503 SERVER BUSY Too many connections. Try again later.\n");
+            close(client_fd);
+            continue;
         }
 
         // Run each client session in a separate thread.
