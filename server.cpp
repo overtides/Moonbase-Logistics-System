@@ -277,10 +277,23 @@ void kit_command(int client_fd, Username *currentUser) {
 
         else {
             std::string user_items = "250 Assigned Items\n";
+            std::vector<int> counted_items;
 
-            for (size_t i = 0; i < currentUser->manifest.size(); ++i) {
-                Item &item = currentUser->manifest[i];
-                user_items += item.name + "\n";
+            for (const Item &item : currentUser->manifest) {
+                if (std::find(counted_items.begin(), counted_items.end(), item.id) != counted_items.end()) {
+                    continue;
+                }
+
+                int quantity = 0;
+
+                for (const Item &manifest_id: currentUser->manifest) {
+                    if (manifest_id.id == item.id) {
+                        quantity++;
+                    }
+                }
+
+                counted_items.push_back(item.id);
+                user_items += item.name + " x" + std::to_string(quantity) + "\n";
             }
 
             user_items.pop_back();
