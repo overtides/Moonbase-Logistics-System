@@ -15,7 +15,7 @@ SRCS = server.cpp logistics.cpp
 OBJS = $(SRCS:.cpp=.o)
 
 # Default target
-all: $(TARGET)
+all: $(TARGET) test_client
 
 # Link the server executable
 $(TARGET): $(OBJS)
