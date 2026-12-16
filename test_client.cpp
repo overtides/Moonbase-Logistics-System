@@ -1,7 +1,7 @@
 /* test_client.cpp
    Moonbase Logistics System
    Automated TCP client for integration testing:
-   Connects to the server, sends commands across all operational modes, validates server responses, and reports test results
+   Connects to the server, sends commands, validates responses, and reports test results
 */
 
 #include <iostream>
@@ -15,6 +15,14 @@
 #include <cerrno>
 #include <algorithm>
 
+struct Test {
+    std::string command;
+    std::string expected_response;
+    size_t expected_lines;
+};
+
+
+// Send a newline-terminated command, handling partial writes.
 bool send_command(int client_fd, const std::string& command) {
     std::string message = command + "\n";
     size_t total_sent = 0;
@@ -38,7 +46,7 @@ bool send_command(int client_fd, const std::string& command) {
     return true;
 }
 
-// Establish a TCP connection to the Moonbase Logistics server.
+// Connect to the local Moonbase Logistics server with a receive timeout.
 int connect_to_server() {
     int client_fd = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -70,6 +78,7 @@ int connect_to_server() {
     return client_fd;
 }
 
+// Read a response containing the expected number of newline-terminated lines.
 bool receive_response(int client_fd, std::string& pending, std::string& response, size_t expected_lines) {
     response.clear();
 
@@ -122,12 +131,7 @@ bool receive_response(int client_fd, std::string& pending, std::string& response
     }
 }
 
-struct Test {
-    std::string command;
-    std::string expected_response;
-    size_t expected_lines;
-};
-
+// Send a command and compare the server response with the expected output.
 bool run_test(int client_fd, std::string& pending, const Test& test) {
     if (!send_command(client_fd, test.command)) {
         std::cout << "[FAIL] " << test.command << " - unable to send command\n";
@@ -150,7 +154,7 @@ bool run_test(int client_fd, std::string& pending, const Test& test) {
     return false;
 }
 
-// Test whether multiple clients can use the server independently.
+// Verify that multiple clients can maintain independent sessions.
 bool test_concurrent_clients() {
     int client1 = connect_to_server();
     int client2 = connect_to_server();
@@ -170,7 +174,7 @@ bool test_concurrent_clients() {
     std::string pending2;
     std::string response;
 
-    // Receive both welcome messages.
+    // Verify that both clients receive the server greeting.
     if (!receive_response(client1, pending1, response, 1) || response != "Moonbase Logistics Systems welcomes you. Please log in to continue.\n") {
         close(client1);
         close(client2);
@@ -183,7 +187,7 @@ bool test_concurrent_clients() {
         return false;
     }
 
-    // Log in both clients.
+    // Authenticate both clients independently.
     Test login1 = {"LOGIN Rachel", "200 WELCOME Rachel\n", 1};
     Test login2 = {"LOGIN Alex", "200 WELCOME Alex\n", 1};
     bool passed = run_test(client1, pending1, login1);
@@ -194,18 +198,18 @@ bool test_concurrent_clients() {
     passed = run_test(client1, pending1, personnel) && passed;
     passed = run_test(client2, pending2, personnel) && passed;
 
-    // Have the second client claim an available bunk.
+    // Assign a bunk to the second client.
     Test bunk2 = {"CLAIM 2", "250 Bunk #2\n", 1};
     passed = run_test(client2, pending2, bunk2) && passed;
 
-    // Verify that each client has its own bunk assignment.
+    // Confirm that each client retains its own bunk assignment.
     Test status1 = {"STATUS", "250 User Information\nAgent: Rachel | Bunk: #1\n", 2};
     Test status2 = {"STATUS", "250 User Information\nAgent: Alex | Bunk: #2\n", 2};
 
     passed = run_test(client1, pending1, status1) && passed;
     passed = run_test(client2, pending2, status2) && passed;
 
-    // Close both client connections.
+    // Close both client sessions.
     Test exit_test = {"EXIT", "200 BYE\n", 1};
 
     passed = run_test(client1, pending1, exit_test) && passed;
@@ -217,7 +221,7 @@ bool test_concurrent_clients() {
     return passed;
 }
 
-// Test handling multiple commands received in one TCP transmission.
+// Verify that multiple commands in one TCP transmission are processed separately.
 bool test_tcp_message_framing() {
     int client_fd = connect_to_server();
 
@@ -228,13 +232,13 @@ bool test_tcp_message_framing() {
     std::string pending;
     std::string response;
 
-    // Receive the server greeting.
+    // Read the initial server greeting.
     if (!receive_response(client_fd, pending, response, 1)) {
         close(client_fd);
         return false;
     }
 
-    // Log in.
+    // Authenticate before sending operational commands.
     Test login = {"LOGIN Rachel", "200 WELCOME Rachel\n", 1};
 
     if (!run_test(client_fd, pending, login)) {
@@ -242,7 +246,7 @@ bool test_tcp_message_framing() {
         return false;
     }
 
-    // Initialize the command session with HELP.
+    // Verify that HELP returns the complete command list.
     Test help = {
         "HELP",
         "200 Command Success\n"
@@ -270,7 +274,7 @@ bool test_tcp_message_framing() {
         return false;
     }
 
-    // Switch to BLUEPRINT mode.
+    // Send two newline-delimited commands in a single TCP transmission.
     Test blueprint = {
         "BLUEPRINT",
         "210 Switched to BLUEPRINT Mode\n",
@@ -282,7 +286,6 @@ bool test_tcp_message_framing() {
         return false;
     }
 
-    // Send two commands together in one transmission.
     std::string commands = "CATALOG\nSPECS 111\n";
 
     size_t total_sent = 0;
@@ -299,17 +302,24 @@ bool test_tcp_message_framing() {
         total_sent += static_cast<size_t>(sent);
     }
 
-    // Verify the CATALOG response.
-    if (!receive_response(client_fd, pending, response, 2) ||
+    // Verify that CATALOG returns one category per line.
+    if (!receive_response(client_fd, pending, response, 9) ||
         response !=
             "210 Command Success\n"
-            "Life Support Medical Safety Power Electronics Supplies Maintenance Science\n") {
+            "Life Support\n"
+            "Medical\n"
+            "Safety\n"
+            "Power\n"
+            "Electronics\n"
+            "Supplies\n"
+            "Maintenance\n"
+            "Science\n") {
         std::cout << "[FAIL] Unexpected CATALOG response:\n" << response;
         close(client_fd);
         return false;
     }
 
-    // Verify the SPECS response.
+    // Verify that the following SPECS response remains intact.
     if (!receive_response(client_fd, pending, response, 5) ||
         response !=
             "250 Item Information:\n"
@@ -321,7 +331,8 @@ bool test_tcp_message_framing() {
         close(client_fd);
         return false;
     }
-    // Close the connection.
+
+    // Close the client connection.
     Test exit_test = {"EXIT", "200 BYE\n", 1};
 
     if (!run_test(client_fd, pending, exit_test)) {
@@ -334,6 +345,7 @@ bool test_tcp_message_framing() {
 }
 
 int main() {
+    // Create the main test client's socket.
     int client_fd = socket(AF_INET, SOCK_STREAM, 0);
 
     if (client_fd == -1) {
@@ -341,12 +353,11 @@ int main() {
         return 1;
     }
 
-    // Set a receive timeout so the test client cannot hang forever.
+    // Set a receive timeout to prevent the test client from hanging indefinitely.
     timeval timeout{};
     timeout.tv_sec = 3;
 
-    if (setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO,
-                   &timeout, sizeof(timeout)) == -1) {
+    if (setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == -1) {
         perror("setsockopt");
         close(client_fd);
         return 1;
@@ -365,10 +376,10 @@ int main() {
 
     std::cout << "Connected to Moonbase Logistics server.\n\n";
 
-    // Store received data so extra response lines are preserved.
+    // Preserve unread response data between commands.
     std::string pending;
 
-    // Read the server's initial welcome message.
+    // Receive the server's initial greeting.
     std::string welcome;
 
     if (!receive_response(client_fd, pending, welcome, 1)) {
@@ -388,7 +399,7 @@ int main() {
     int passed = 0;
     int failed = 0;
 
-    // Login must happen before authenticated commands.
+    // Authenticate before running commands that require a logged-in user.
     Test login_test = {"LOGIN Rachel", "200 WELCOME Rachel\n", 1};
     
     if (run_test(client_fd, pending, login_test)) {
@@ -429,8 +440,15 @@ int main() {
         {
             "CATALOG",
             "210 Command Success\n"
-            "Life Support Medical Safety Power Electronics Supplies Maintenance Science\n",
-            2
+            "Life Support\n"
+            "Medical\n"
+            "Safety\n"
+            "Power\n"
+            "Electronics\n"
+            "Supplies\n"
+            "Maintenance\n"
+            "Science\n",
+            9
         },
         {
             "SPECS 111",
@@ -507,7 +525,8 @@ int main() {
             "200 BYE\n",
             1
         }
-    };    
+    };
+
     for (const Test& test : tests) {
         if (run_test(client_fd, pending, test)) {
             passed++;
@@ -521,7 +540,7 @@ int main() {
         }
     }
 
-    // Test simultaneous client connections.
+    // Verify that multiple clients can connect and operate independently.
     std::cout << "\nRunning concurrent client test...\n";
 
     if (test_concurrent_clients()) {
@@ -533,7 +552,7 @@ int main() {
         std::cout << "[FAIL] Concurrent clients\n";
     }
 
-    // Test handling multiple commands in one TCP transmission.
+    // Verify that multiple commands sent together are correctly framed.
     std::cout << "\nRunning TCP message-framing test...\n";
 
     if (test_tcp_message_framing()) {
