@@ -1,6 +1,6 @@
 
 /* logistics.cpp
-   Implements core utility functions for loading and validating the item database, searching the catalog, retrieving item information, and managing payload capacity calculations
+   Handles Loading mode commands.
 */
 
 #include "logistics.h"
@@ -172,20 +172,4 @@ Item get_item_by_id(const std::vector<Item>& catalog, int item_id) {
     }
 
     return {-1, "", 0, ""};
-}
-
-// Check whether an item can fit within the remaining payload capacity.
-bool can_stow(int current_weight, const Item& item, int max_capacity) {
-    return current_weight + item.weight <= max_capacity;
-}
-
-// Calculate the total weight of all items in the manifest.
-int calculate_payload(const std::vector<Item>& manifest) {
-    int weight = 0;
-
-    for (const Item& item : manifest) {
-        weight += item.weight;
-    }
-
-    return weight;
 }
