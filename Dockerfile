@@ -11,8 +11,7 @@ WORKDIR /app
 
 COPY src ./src
 
-RUN g++ -std=c++20 -Wall -Wextra -pthread \
-    COPY src/ ./src/ -o server
+RUN g++ -std=c++20 -Wall -Wextra -pthread src/*.cpp -o server
 
 # Stage 2: Run the server
 FROM debian:bookworm-slim AS runtime
