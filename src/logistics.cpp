@@ -1,6 +1,5 @@
 
 /* logistics.cpp
-   Moonbase Logistics System
    Implements core utility functions for loading and validating the item database, searching the catalog, retrieving item information, and managing payload capacity calculations
 */
 

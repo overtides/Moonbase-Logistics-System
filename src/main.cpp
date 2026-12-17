@@ -1,4 +1,4 @@
-/* server.cpp
+/* main.cpp
    Moonbase Logistics System
    Multi-threaded TCP server
 
@@ -39,6 +39,7 @@
 #include "logistics.h"
 #include "state.h"
 #include "protocol.h"
+#include "config.h"
 
 #define PENDING_QUEUE_MAX 10
 #define MAX_COMMAND_LENGTH 1024
@@ -51,12 +52,6 @@
 #else
 #define SEND_FLAGS 0
 #endif
-
-// Server configuration
-struct ServerConfig {
-    std::string port;
-    std::string db;
-};
 
 void send_msg(int client_fd, const std::string &msg) {
     size_t total_sent = 0;
@@ -325,66 +320,6 @@ void claim_command(int client_fd, Username *currentUser, int bunk_id) {
 }
 
 
-// Parse server settings from the configuration file.
-ServerConfig parse_config(const std::string& filename) {
-    std::ifstream file(filename);
-
-    if (!file.is_open()) {
-        std::cerr << "Error: Could not open config file " << filename << std::endl;
-        exit(1);
-    }
-
-    ServerConfig config;
-    std::string line;
-
-    while (std::getline(file, line)) {
-        if (line.starts_with("PORT=")) {
-            std::string port = line.substr(5);
-
-            try {
-                size_t pos;
-                int port_number = std::stoi(port, &pos);
-            
-                if (pos != port.length()) {
-                    throw std::invalid_argument("Invalid characters detected in port");
-                }
-
-                if (port_number <= 0 || port_number > 65535) {
-                    std::cerr << "Error: port config out of range " << filename << std::endl;
-                    throw std::out_of_range("Invalid port range");
-                }
-
-                config.port = std::to_string(port_number);
-            }
-            catch (const std::exception &) {
-                std::cerr << "Error, invalid port config " << filename << std::endl;
-                exit(1);
-            }
-        }
-            
-        else if (line.starts_with("DB_FILE=")) {
-            std::string db = line.substr(8);
-
-            if (db.empty()) {
-                std::cerr << "Error, db is empty " << filename << std::endl;
-                exit(1);
-            }
-            config.db = db;
-        }
-    }
-
-    if (config.port.empty()) {
-        std::cerr << "Error, port not specified " << filename << std::endl;
-        exit(1);
-    }
-
-    if (config.db.empty()) {
-        std::cerr << "Error, db not specified " << filename << std::endl;
-        exit(1);
-    }
-
-    return config;
-}
 
 Username* login_command(int client_fd, const std::string &msg, std::string &username) {
     username = parse_login(msg);

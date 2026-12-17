@@ -1,4 +1,6 @@
-// Shared state used by all client threads, and the mutexes that protect it.
+/* state.h
+   Shared state used by all client threads, and the mutexes that protect it.
+*/
 
 #ifndef STATE_H
 #define STATE_H
