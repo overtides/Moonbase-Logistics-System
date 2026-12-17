@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build server
-        run: clang++ -std=c++20 -Wall -Wextra -pthread src/main.cpp src/logistics.cpp src/state.cpp -o server
+        run: clang++ -std=c++20 -Wall -Wextra -pthread src/main.cpp src/logistics.cpp src/state.cpp src/protocol.cpp -o server
 
       - name: Build test client
         run: clang++ -std=c++20 -Wall -Wextra test_client.cpp -o test_client
