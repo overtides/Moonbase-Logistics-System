@@ -1,3 +1,7 @@
+/* state.cpp
+   Defines shared server state, global variables, and mutexes.
+*/
+
 #include "state.h"
 
 int global_weight = 0;

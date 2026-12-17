@@ -12,7 +12,7 @@ WORKDIR /app
 COPY src ./src
 
 RUN g++ -std=c++20 -Wall -Wextra -pthread \
-    src/main.cpp src/logistics.cpp src/state.cpp src/protocol.cpp \
+    src/main.cpp src/logistics.cpp src/state.cpp src/protocol.cpp src/config.cpp \
     -o server
 
 # Stage 2: Run the server

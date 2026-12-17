@@ -1,4 +1,6 @@
-
+/* config.cpp
+   Implements command parsing and validation for client-server protocol messages.
+*/
 #include "protocol.h"
 
 #include <algorithm>

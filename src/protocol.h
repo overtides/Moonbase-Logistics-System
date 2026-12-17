@@ -1,4 +1,6 @@
-// Parsing helpers for client commands.
+/* protocol.h
+   Parsing helpers for client commands.
+*/
 
 #ifndef PROTOCOL_H
 #define PROTOCOL_H
