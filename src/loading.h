@@ -1,5 +1,5 @@
 /* loading.h
-   Declares shared data structures and helper functions for item database management, catalog searches, and payload capacity calculations
+   Header for LOADING mode commands.
 */
 
 #ifndef LOADING_H
