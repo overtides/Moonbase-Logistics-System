@@ -40,44 +40,13 @@
 #include "state.h"
 #include "protocol.h"
 #include "config.h"
+#include "session.h"
+#include "blueprint.h"
 
 #define PENDING_QUEUE_MAX 10
 #define MAX_COMMAND_LENGTH 1024
 #define CLIENT_TIMEOUT_SECONDS 30
 #define MAX_CLIENTS 64
-
-// Prevent SIGPIPE on socket writes across Linux and macOS/BSD.
-#ifdef MSG_NOSIGNAL
-#define SEND_FLAGS MSG_NOSIGNAL
-#else
-#define SEND_FLAGS 0
-#endif
-
-void send_msg(int client_fd, const std::string &msg) {
-    size_t total_sent = 0;
-
-    while (total_sent < msg.size()) {
-        ssize_t bytes_sent = send(client_fd, msg.data() + total_sent, msg.size() - total_sent, SEND_FLAGS);
-
-        if (bytes_sent < 0 && errno == EINTR) {
-            continue;
-        }
-
-        if (bytes_sent <= 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                std::cerr << "Client send timeout\n";
-            }
-            else {
-                perror("send_msg");
-            }
-
-            shutdown(client_fd, SHUT_RDWR);
-            return;
-        }
-
-        total_sent += static_cast<size_t>(bytes_sent);
-    }
-}
 
 // Find an existing user or create a new account.
 Username *login(const std::string &name) {
@@ -153,72 +122,7 @@ void help_command(int client_fd, std::string mode) {
     }
 }
 
-void blueprint_status(int client_fd) {
-    int ops_count = 0;
-    
-    
-    {   // Read the shared operation count under its mutex.
-        std::lock_guard<std::mutex> global_mission_operations_count_lock(global_mission_operations_count_mutex);
-        ops_count = global_mission_operations_count; 
-    }
 
-    if (ops_count < 0) {
-        send_msg(client_fd, "403 FORBIDDEN\n");
-    }
-
-    else {
-        send_msg(client_fd, "250 Mission Ops: " + std::to_string(ops_count) + "\n");
-    }
-}
-
-void catalog_command(int client_fd, const std::vector<Item> &items) {
-    // Collect unique item categories.
-    std::vector<std::string> categories;
-
-    for (size_t i = 0; i < items.size(); ++i) {
-        if (std::find(categories.begin(), categories.end(), items[i].category) == categories.end()) {
-            categories.push_back(items[i].category);
-        }
-    }
-
-    if (items.empty()) {
-        send_msg(client_fd, "304 NO CONTENT\n");
-    }
-
-    else {
-        std::string output = "210 Command Success\n";
-        for (const auto& item : items) {
-            output += "ID: " + std::to_string(item.id);
-            output += " | Name: " + item.name;
-            output += " | Category: " + item.category + "\n";
-        }
-
-        send_msg(client_fd, output);
-    }
-}
-
-void specs_command(int client_fd, int item_id, const std::vector<Item> &items) {
-    if (items.empty()) {
-        send_msg(client_fd, "304 NO CONTENT\n");
-        return;
-    }
-
-    for (size_t i = 0; i < items.size(); ++i) {
-        if (items[i].id == item_id) {
-            std::string item_details = "250 Item Information:\n";
-            item_details += "ID: " + std::to_string(items[i].id) + "\n";
-            item_details += "Name: " + items[i].name + "\n";
-            item_details += "Weight: " + std::to_string(items[i].weight) + " kg\n";
-            item_details += "Category: " + items[i].category + "\n";
-
-            send_msg(client_fd, item_details);
-            return;
-        }
-    }
-
-    // Handle an unknown item ID.
-    send_msg(client_fd, "404 NOT FOUND\n");
-}
 
 void kit_command(int client_fd, Username *currentUser) {
     std::string reply;

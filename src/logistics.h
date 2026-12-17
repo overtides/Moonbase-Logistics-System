@@ -1,5 +1,4 @@
 /* logistics.h
-   Moonbase Logistics System
    Declares shared data structures and helper functions for item database management, catalog searches, and payload capacity calculations
 */
 
