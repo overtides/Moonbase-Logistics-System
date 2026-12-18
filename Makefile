@@ -1,37 +1,57 @@
-
 # Makefile
-# Moonbase Logistics System
-# Builds the multi-threaded TCP server and automated test client
+# Builds the multi-threaded TCP server and automated tests
 
 CXX = clang++
 CXXFLAGS = -std=c++20 -Wall -g -pthread
 
-# Target executable
+# Server
 TARGET = server
-
-# Source and object files
 SOURCES = $(wildcard src/*.cpp)
 OBJS = $(SOURCES:.cpp=.o)
 
+# Unit tests
+TEST_SOURCES = $(wildcard tests/*.cpp)
+TEST_BINS = $(TEST_SOURCES:.cpp=)
+
+# Exclude main.cpp and session.cpp from unit test linking.
+TEST_OBJS = $(filter-out src/main.o src/session.o,$(OBJS))
+
 # Default target
-all: $(TARGET) test_client
+all: $(TARGET) test_client $(TEST_BINS)
 
-# Link the server executable
+# Build server
 $(TARGET): $(OBJS)
-	$(CXX) $(CXXFLAGS) -o $(TARGET) $(OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $^
 
-# Build the automated test client
+# Build integration test client
 test_client: test_client.cpp
-	$(CXX) $(CXXFLAGS) -o test_client test_client.cpp
+	$(CXX) $(CXXFLAGS) -o $@ $<
 
-# Compile source files into object files
+# Build each unit test separately
+tests/%: tests/%.cpp $(TEST_OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+# Run unit tests
+unit-tests: $(TEST_BINS)
+	@for test in $(TEST_BINS); do \
+		echo "Running $$test"; \
+		./$$test || exit 1; \
+	done
+
+# Run integration tests (server must be running)
+integration-tests: test_client
+	./test_client
+
+# Run all tests
+test: unit-tests integration-tests
+
+# Compile source files
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# Clean up build files
+# Clean build files
 clean:
-	rm -f $(TARGET) test_client $(OBJS)
-	rm -rf test_client.dSYM
+	rm -f $(TARGET) test_client $(OBJS) $(TEST_BINS)
+	rm -rf test_client.dSYM tests/*.dSYM
 
-# Phony targets
-.PHONY: all clean test_client
+.PHONY: all clean unit-tests integration-tests test

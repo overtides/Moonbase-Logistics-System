@@ -31,3 +31,7 @@ cmake-build-*/
 # Core dumps
 core
 core.*
+
+# Test executables
+tests/test_*
+!tests/test_*.cpp
