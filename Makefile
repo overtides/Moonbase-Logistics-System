@@ -27,8 +27,10 @@ $(TARGET): $(OBJS)
 test_client: test_client.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
-# Build each unit test separately
-tests/%: tests/%.cpp $(TEST_OBJS)
+tests/test_blueprint: tests/test_blueprint.cpp src/blueprint.o src/state.o src/logistics.o src/protocol.o
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+tests/test_config: tests/test_config.cpp src/config.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
 # Run unit tests

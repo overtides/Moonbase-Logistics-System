@@ -1,7 +1,5 @@
 /* test_client.cpp
-   Moonbase Logistics System
-   Automated TCP client for integration testing:
-   Connects to the server, sends commands, validates responses, and reports test results
+   Integration tests for client.
 */
 
 #include <iostream>
