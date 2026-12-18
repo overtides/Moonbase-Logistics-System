@@ -39,6 +39,9 @@ tests/test_loading: tests/test_loading.cpp src/loading.o src/state.o src/logisti
 tests/test_logistics: tests/test_logistics.cpp src/logistics.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
+tests/test_personnel: tests/test_personnel.cpp src/personnel.o src/state.o
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
 # Run unit tests
 unit-tests: $(TEST_BINS)
 	@for test in $(TEST_BINS); do \
