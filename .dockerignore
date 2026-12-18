@@ -6,6 +6,7 @@
 server
 test_client
 test_client.cpp
+tests/
 
 *.o
 *.out
