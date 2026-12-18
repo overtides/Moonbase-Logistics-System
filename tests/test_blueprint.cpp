@@ -1,3 +1,7 @@
+/* test_blueprint.cpp
+   Unit tests for BLUEPRINT command.
+*/
+
 #include "../src/state.h"
 #include "../src/blueprint.h"
 
