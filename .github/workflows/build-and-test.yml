@@ -23,6 +23,9 @@ jobs:
       - name: Run unit tests
         run: make unit-tests
 
+      - name: Run end-to-end tests
+        run: make e2e-tests
+
       - name: Start server
         run: |
           ./server server.conf > server.log 2>&1 &
