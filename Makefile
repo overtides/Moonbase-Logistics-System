@@ -42,6 +42,9 @@ tests/test_logistics: tests/test_logistics.cpp src/logistics.o
 tests/test_personnel: tests/test_personnel.cpp src/personnel.o src/state.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
+tests/test_protocol: tests/test_protocol.cpp src/protocol.o
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
 # Run unit tests
 unit-tests: $(TEST_BINS)
 	@for test in $(TEST_BINS); do \
