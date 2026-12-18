@@ -10,7 +10,7 @@ SOURCES = $(wildcard src/*.cpp)
 OBJS = $(SOURCES:.cpp=.o)
 
 # Unit tests
-TEST_SOURCES = $(wildcard tests/*.cpp)
+TEST_SOURCES = $(filter-out tests/test_session.cpp,$(wildcard tests/*.cpp))
 TEST_BINS = $(TEST_SOURCES:.cpp=)
 
 # Exclude main.cpp and session.cpp from unit test linking.
@@ -45,6 +45,9 @@ tests/test_personnel: tests/test_personnel.cpp src/personnel.o src/state.o
 tests/test_protocol: tests/test_protocol.cpp src/protocol.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
+tests/test_session: tests/test_session.cpp $(filter-out src/main.o,$(OBJS))
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
 # Run unit tests
 unit-tests: $(TEST_BINS)
 	@for test in $(TEST_BINS); do \
@@ -52,12 +55,16 @@ unit-tests: $(TEST_BINS)
 		./$$test || exit 1; \
 	done
 
+# Run E2E tests
+e2e-tests: tests/test_session
+	./tests/test_session
+	
 # Run integration tests (server must be running)
 integration-tests: test_client
 	./test_client
 
 # Run all tests
-test: unit-tests integration-tests
+test: unit-tests e2e-tests
 
 # Compile source files
 %.o: %.cpp
@@ -68,4 +75,4 @@ clean:
 	rm -f $(TARGET) test_client $(OBJS) $(TEST_BINS)
 	rm -rf test_client.dSYM tests/*.dSYM
 
-.PHONY: all clean unit-tests integration-tests test
+.PHONY: all clean unit-tests integration-tests e2e-tests test
