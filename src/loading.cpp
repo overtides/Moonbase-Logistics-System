@@ -32,10 +32,10 @@ void stow(int client_fd, const std::string &upper_msg, Username *currentUser, co
         std::lock_guard<std::mutex> manifest_lock(currentUser->manifest_mutex);
         std::lock_guard<std::mutex> weight_lock(weight_mutex);
 
-        int total_added_weight = item.weight * quantity;
+        const bool fits = quantity <= (capacity - global_weight) / item.weight;
+        const long long total_added_weight = static_cast<long long>(item.weight) * quantity;
 
-        // Enforce the shared payload capacity limit.
-        if (can_stow(global_weight, Item{item.id, item.name, total_added_weight, item.category}, capacity)) {
+        if (fits) {            
             for (int i = 0; i < quantity; ++i) {
                 currentUser->manifest.push_back(item);
             }

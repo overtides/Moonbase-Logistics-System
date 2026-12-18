@@ -9,6 +9,7 @@
 #include "personnel.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <iostream>
@@ -27,6 +28,15 @@
 #endif
 
 #define MAX_COMMAND_LENGTH 1024
+
+// Everything a logged-in client's command handlers need.
+struct Session {
+    int client_fd;
+    std::vector<Item> &items;
+    int capacity;
+    Username *user = nullptr;
+    std::string mode = "N/A";
+};
 
 // Close a client's socket and remove it from the active client list.
 void finish_client(int client_fd) {
@@ -217,191 +227,179 @@ void *get_in_addr(struct sockaddr *sa) {
     return &(((struct sockaddr_in6*)sa)->sin6_addr);
 }
 
-void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vector<Item> &items, int capacity) {
+// Normalize command input for case-insensitive matching.
+static std::string to_upper(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+        return static_cast<char>(std::toupper(c));
+    });
+    return text;
+}
+
+static std::string client_address(struct sockaddr_storage &their_addr) {
     char s[INET6_ADDRSTRLEN];
     inet_ntop(their_addr.ss_family, get_in_addr((struct sockaddr *)&their_addr), s, sizeof s);
+    return s;
+}
 
-    // Log the remote client address.
-    std::cout << "Moonbase Logistics: connection from " << s << std::endl;
 
-    // Send the initial connection greeting.
+// Process commands until login succeeds.
+// Returns nullptr if the client exits or the connection fails first.
+static Username *authenticate(int client_fd, std::string &pending) {
+    std::string msg;
+
+    while (recv_command(client_fd, pending, msg)) {
+        if (to_upper(msg) == "EXIT") {
+            send_msg(client_fd, "200 BYE\n");
+            return nullptr;
+        }
+
+        std::string username;
+        if (Username *user = login_command(client_fd, msg, username)) {
+            return user;
+        }
+
+        send_msg(client_fd, "400 BAD REQUEST Invalid username format\n");
+    }
+
+    return nullptr;
+}
+
+// If the command names a mode, switch to it and return true.
+static bool try_switch_mode(Session &session, const std::string &command) {
+    std::string code;
+
+    if (command == "BLUEPRINT") {
+        code = "210";
+    }
+    else if (command == "LOADING") {
+        code = "220";
+    }
+    else if (command == "PERSONNEL") {
+        code = "230";
+    }
+    else {
+        return false;
+    }
+
+    session.mode = command;
+    send_msg(session.client_fd, code + " Switched to " + session.mode + " Mode\n");
+    return true;
+}
+
+static void handle_blueprint_command(Session &session, const std::string &command) {
+    if (command == "CATALOG") {
+        catalog_command(session.client_fd, session.items);
+    }
+    else if (command.starts_with("SPECS ")) {
+        int item_id;
+
+        if (!parse_with_arguments(command, "SPECS", item_id)) {
+            send_msg(session.client_fd, "400 BAD REQUEST Invalid item ID\n");
+            return;
+        }
+        specs_command(session.client_fd, item_id, session.items);
+    }
+    else if (command == "STATUS") {
+        blueprint_status(session.client_fd);
+    }
+    else {
+        send_msg(session.client_fd, "400 BAD REQUEST\n");
+    }
+}
+
+static void handle_loading_command(Session &session, const std::string &command) {
+    if (command.starts_with("STOW ")) {
+        stow(session.client_fd, command, session.user, session.items, session.capacity);
+    }
+    else if (command.starts_with("JETTISON ")) {
+        jettison(session.client_fd, command, session.user);
+    }
+    else if (command == "MANIFEST") {
+        manifest(session.client_fd);
+    }
+    else if (command == "STATUS") {
+        loading_status(session.client_fd, session.capacity);
+    }
+    else {
+        send_msg(session.client_fd, "400 BAD REQUEST\n");
+    }
+}
+
+// Note: unlimited number of bunks
+static void handle_personnel_command(Session &session, const std::string &command) {
+    if (command.starts_with("CLAIM ")) {
+        int bunk_id;
+
+        if (!parse_with_arguments(command, "CLAIM", bunk_id)) {
+            send_msg(session.client_fd, "404 INVALID\n");
+            return;
+        }
+        claim_command(session.client_fd, session.user, bunk_id);
+    }
+    else if (command == "KIT") {
+        kit_command(session.client_fd, session.user);
+    }
+    else if (command == "STATUS") {
+        personnel_status_command(session.client_fd, session.user);
+    }
+    else {
+        send_msg(session.client_fd, "400 BAD REQUEST\n");
+    }
+}
+
+// Route one command. EXIT is handled by the caller.
+static void dispatch_command(Session &session, const std::string &command) {
+    if (command == "HELP") {
+        help_command(session.client_fd, session.mode);
+    }
+    else if (try_switch_mode(session, command)) {
+        return;
+    }
+    else if (session.mode == "BLUEPRINT") {
+        handle_blueprint_command(session, command);
+    }
+    else if (session.mode == "LOADING") {
+        handle_loading_command(session, command);
+    }
+    else if (session.mode == "PERSONNEL") {
+        handle_personnel_command(session, command);
+    }
+    else {
+        send_msg(session.client_fd, "503 Bad sequence of commands. Must enter a mode first.\n");
+    }
+}
+
+// Process commands for an authenticated client until EXIT or disconnect.
+static void run_session(Session &session, std::string &pending) {
+    std::string msg;
+
+    while (recv_command(session.client_fd, pending, msg)) {
+        std::string command = to_upper(msg);
+
+        if (command == "EXIT") {
+            send_msg(session.client_fd, "200 BYE\n");
+            return;
+        }
+
+        dispatch_command(session, command);
+    }
+}
+
+void handle_client(int client_fd, struct sockaddr_storage their_addr, std::vector<Item> &items, int capacity) {
+    const std::string address = client_address(their_addr);
+    std::cout << "Moonbase Logistics: connection from " << address << std::endl;
+
     send_msg(client_fd, "Moonbase Logistics Systems welcomes you. Please log in to continue.\n");
 
-    Username* currentUser = nullptr;
-    bool loggedIn = false;
+    Session session{client_fd, items, capacity};
+    std::string pending;  // Buffered input, shared by login and the session.
 
-    std::string pending;
-    std::string username;
-    std::string msg;
-    std::string mode = "N/A";
-
-    // Process authentication commands until login succeeds.
-    while (!loggedIn) {
-        if (!recv_command(client_fd, pending, msg)) {
-            std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
-            return;
-        }
-
-        // Normalize command input for case-insensitive matching.
-        std::string upper_msg = msg;
-
-        std::transform(upper_msg.begin(), upper_msg.end(), upper_msg.begin(), [](unsigned char c) {
-            return static_cast<char>(std::toupper(c));
-        });
-
-        // Handle EXIT before authentication.
-        if (upper_msg == "EXIT") {
-            send_msg(client_fd, "200 BYE\n");
-            std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
-            return;
-        }
-
-        // Authenticate the client.
-        std::string user = parse_login(msg);
-
-        if (user.empty()) {
-            send_msg(client_fd, "400 BAD REQUEST Invalid username format\n");
-            continue;
-        }
-
-        currentUser = login_command(client_fd, msg, username);
-
-        if (currentUser != nullptr) {
-            loggedIn = true;
-        }
+    session.user = authenticate(client_fd, pending);
+    if (session.user != nullptr) {
+        run_session(session, pending);
     }
 
-    // Process commands for the authenticated session.
-    while (loggedIn) {
-        if (!recv_command(client_fd, pending, msg)) {
-            std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
-            return;
-        }
-
-        // Normalize command input for case-insensitive matching.
-        std::string upper_msg = msg;
-
-        std::transform(upper_msg.begin(), upper_msg.end(), upper_msg.begin(), [](unsigned char c) {
-            return static_cast<char>(std::toupper(c));
-        });
-
-        // Handle EXIT and close the connection.
-        if (upper_msg == "EXIT") {
-            send_msg(client_fd, "200 BYE\n");
-            std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
-            return;
-        }
-
-        if (upper_msg == "HELP" && mode == "N/A") {
-            help_command(client_fd, mode);
-            continue;
-        }
-
-
-        // Update the active command mode.
-        if (upper_msg == "BLUEPRINT") {
-            mode = upper_msg;
-            send_msg(client_fd, "210 Switched to " + mode + " Mode\n");
-            continue;
-        }
-        else if (upper_msg == "LOADING") {
-            mode = upper_msg;
-            send_msg(client_fd, "220 Switched to " + mode + " Mode\n");
-            continue;
-        }
-        else if (upper_msg == "PERSONNEL") {
-            mode = upper_msg;
-            send_msg(client_fd, "230 Switched to " + mode + " Mode\n");
-            continue;
-        }
-
-        // Reject mode-specific commands until a mode is selected.
-        if (mode == "N/A" && upper_msg != "HELP" && upper_msg != "EXIT") {
-            send_msg(client_fd, "503 Bad sequence of commands. Must enter a mode first.\n");
-            continue;
-        }
-
-        // BLUEPRINT mode command handlers
-        if (mode == "BLUEPRINT") {
-            if (upper_msg == "CATALOG") {
-                catalog_command(client_fd, items);
-            }
-
-            else if (upper_msg.starts_with("SPECS ")) {
-                int item_id;
-
-                if (!parse_with_arguments(upper_msg, "SPECS", item_id)) {
-                    send_msg(client_fd, "400 BAD REQUEST Invalid item ID\n");
-                    continue;
-                }
-                specs_command(client_fd, item_id, items);
-            }
-
-            else if (upper_msg == "STATUS") {
-                blueprint_status(client_fd);
-            }
-
-            else if (upper_msg == "HELP") {
-                help_command(client_fd, mode);
-            }
-
-            else {
-                send_msg(client_fd, "400 BAD REQUEST\n");
-            }
-        }
-        // LOADING mode command handlers
-        else if (mode == "LOADING") {
-            if (upper_msg.starts_with("STOW ")) {
-                stow(client_fd, upper_msg, currentUser, items, capacity);
-            }
-            else if (upper_msg.starts_with("JETTISON ")) {
-                jettison(client_fd, upper_msg, currentUser);
-            }
-            else if (upper_msg == "MANIFEST") {
-                manifest(client_fd);
-            }
-            else if (upper_msg == "STATUS") {
-                loading_status(client_fd, capacity);
-            }
-            else if (upper_msg == "HELP") {
-                help_command(client_fd, mode);
-            }
-            else {
-                send_msg(client_fd, "400 BAD REQUEST\n");
-            }
-        }
-        // PERSONNEL mode command handlers
-        else if (mode == "PERSONNEL") {
-            // Note: unlimited number of bunks
-            if (upper_msg.starts_with("CLAIM ")) {
-                int bunk_id;
-
-                if (!parse_with_arguments(upper_msg, "CLAIM", bunk_id)) {
-                    send_msg(client_fd, "404 INVALID\n");
-                    continue;
-                }
-                claim_command(client_fd, currentUser, bunk_id);
-            }
-
-            else if (upper_msg == "KIT") {
-                kit_command(client_fd, currentUser);
-            }
-
-            else if (upper_msg == "STATUS") {
-                personnel_status_command(client_fd, currentUser);
-            }
-
-            else if (upper_msg == "HELP") {
-                help_command(client_fd, mode);
-            }
-
-            else {
-                send_msg(client_fd, "400 BAD REQUEST\n");
-            }
-        }
-    }
-
-    std::cout << "Moonbase Logistics: connection with " << s << " closed." << std::endl;
+    std::cout << "Moonbase Logistics: connection with " << address << " closed." << std::endl;
 }
 
 void client_thread(int client_fd, struct sockaddr_storage their_addr, std::vector<Item> &items, int capacity) {
